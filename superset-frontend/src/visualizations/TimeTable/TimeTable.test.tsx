@@ -246,3 +246,43 @@ test('should not render empty table due to missing column id property', () => {
   expect(dataRows).toHaveLength(1);
   expect(dataCells).toHaveLength(2);
 });
+
+// HSC customization: the cell card shared by the table charts.
+test('shows the cell card for a value cell and the metric name, and none on a sparkline', () => {
+  const columnConfigs = [
+    ...mockColumnConfigs,
+    {
+      ...mockColumnConfigs[0],
+      colType: 'avg',
+      key: 'test-avg-key',
+      label: 'Average',
+      timeLag: 2,
+    },
+  ];
+  const { container } = render(
+    <TimeTable {...defaultProps} columnConfigs={columnConfigs} />,
+  );
+  const card = () => document.querySelector<HTMLElement>('.hsc-cell-tooltip');
+  const cells = container.querySelectorAll('tbody tr td.ant-table-cell');
+  expect(cells).toHaveLength(3);
+
+  fireEvent.mouseMove(cells[1], { clientX: 10, clientY: 10 });
+  expect(card()?.style.display ?? 'none').toBe('none');
+
+  fireEvent.mouseMove(cells[2], { clientX: 10, clientY: 10 });
+  expect(card()).toHaveStyle({ display: 'block' });
+  // the lines sit in the card's shadow root
+  const body = () =>
+    card()?.shadowRoot?.querySelector('.hsc-cell-tooltip-body') as HTMLElement;
+  const lines = Array.from(body().children).map(line => line.textContent);
+  expect(lines[0]).toBe('Metric: SUM(sales)');
+  expect(lines[lines.length - 1]).toBe(
+    `Average: ${(cells[2].textContent || '').trim()}`,
+  );
+
+  fireEvent.click(cells[0], { clientX: 10, clientY: 10 });
+  expect(card()).toHaveAttribute('data-pinned', 'true');
+  expect(body()).toHaveTextContent('Metric: SUM(sales)');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(card()).toHaveStyle({ display: 'none' });
+});

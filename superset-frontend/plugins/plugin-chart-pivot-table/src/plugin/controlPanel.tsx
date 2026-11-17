@@ -243,6 +243,24 @@ const config: ControlPanelConfig = {
             },
           },
         ],
+        // HSC customization
+        [
+          {
+            name: 'tooltipShares',
+            config: {
+              type: 'CheckboxControl',
+              label: t('Show shares in the cell tooltip'),
+              default: false,
+              renderTrigger: true,
+              description: t(
+                "Add the cell's share of its row total and of its column total " +
+                  'to the hover card. Only meaningful for additive metrics such ' +
+                  'as sums and counts, and shown only when totals are displayed ' +
+                  'and the chart has a single metric.',
+              ),
+            },
+          },
+        ],
         [
           {
             name: 'colSubTotals',

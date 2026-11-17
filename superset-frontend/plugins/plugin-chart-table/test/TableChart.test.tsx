@@ -3899,3 +3899,48 @@ test('does not push a column sort to the server own state when server pagination
   );
   expect(pushedSort).toBe(false);
 });
+
+// HSC customization: the cell card shared by the table charts.
+test('TableChart shows the cell card on hover and pins it on a click that still cross-filters', () => {
+  const setDataMask = jest.fn();
+  const props = transformProps({
+    ...testData.basic,
+    hooks: { setDataMask },
+    emitCrossFilters: true,
+  });
+  render(
+    <ProviderWrapper>
+      <TableChart
+        {...props}
+        emitCrossFilters
+        setDataMask={setDataMask}
+        sticky={false}
+      />
+    </ProviderWrapper>,
+  );
+  const card = () =>
+    document.querySelector<HTMLElement>('.hsc-cell-tooltip') as HTMLElement;
+  const cell = screen.getByText('Michael').closest('td') as HTMLElement;
+  expect(cell).toHaveAttribute('data-tip-ri', '0');
+
+  fireEvent.mouseMove(cell, { clientX: 10, clientY: 10 });
+  expect(card()).toHaveStyle({ display: 'block', pointerEvents: 'none' });
+  // the lines sit in the card's shadow root
+  const body = card().shadowRoot?.querySelector(
+    '.hsc-cell-tooltip-body',
+  ) as HTMLElement;
+  const own = Array.from(body.children).find(
+    line => line.textContent === 'name: Michael',
+  );
+  expect(own?.lastElementChild).toHaveStyle({ fontWeight: 'bold' });
+  // the other cells of the row are there too
+  expect(body).toHaveTextContent('abc.com: foo');
+
+  fireEvent.click(cell, { clientX: 10, clientY: 10 });
+  expect(card()).toHaveAttribute('data-pinned', 'true');
+  expect(
+    setDataMask.mock.calls.some((call: any[]) => call[0]?.filterState),
+  ).toBe(true);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(card()).toHaveStyle({ display: 'none' });
+});

@@ -107,6 +107,31 @@ test('should pass through showValuesAs', () => {
   expect(result.showValuesAs).toBe('percent_total');
 });
 
+test('should pass the tooltip shares setting through, off by default', () => {
+  const build = (extra: Record<string, unknown>) =>
+    transformProps(
+      new ChartProps<QueryFormData>({
+        formData: { ...formData, ...extra },
+        width: 800,
+        height: 600,
+        queriesData: [
+          {
+            data: [{ name: 'Hulk', sum__num: 1, __timestamp: 599616000000 }],
+            colnames: ['name', 'sum__num', '__timestamp'],
+            coltypes: [1, 0, 2],
+          },
+        ],
+        hooks: { setDataMask },
+        filterState: { selectedFilters: {} },
+        datasource: { verboseMap: {}, columnFormats: {} },
+        theme: supersetTheme,
+      }),
+    ) as ReturnType<typeof transformProps>;
+
+  expect(build({}).tooltipShares).toBe(false);
+  expect(build({ tooltipShares: true }).tooltipShares).toBe(true);
+});
+
 test('non-additive: transformProps splits the GROUPING SETS result by level', () => {
   const gm = (col: string) => `${col}__superset_grouping`;
   const localFormData = {

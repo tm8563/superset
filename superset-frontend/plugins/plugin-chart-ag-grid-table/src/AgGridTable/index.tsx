@@ -51,7 +51,9 @@ import {
   DataRecordValue,
   DataRecord,
   JsonObject,
+  buildRowCellTipContent,
   ensureIsArray,
+  useCellTip,
 } from '@superset-ui/core';
 import { SearchOutlined } from '@ant-design/icons';
 import { debounce, isEqual } from 'lodash-es';
@@ -778,6 +780,47 @@ const AgGridDataTable: FunctionComponent<AgGridTableProps> = memo(
       }
     };
 
+    // HSC customization: the card for a cell (shown on hover, pinned on click),
+    // shared with the other table charts. The grid draws only the cells in
+    // view, so the card reads the row from the DOM (pinned columns sit in
+    // their own containers) and the labels from the column definitions.
+    const cellTip = useCellTip({
+      cellSelector: '.ag-cell[col-id]',
+      getContent: cell => {
+        const api = gridRef.current?.api;
+        const root = containerRef.current;
+        const rowIndex = cell.closest('.ag-row')?.getAttribute('row-index');
+        if (!api || !root || rowIndex === null || rowIndex === undefined) {
+          return null;
+        }
+        const order = api
+          .getAllDisplayedColumns()
+          .map(column => column.getColId());
+        const position = (el: Element) =>
+          order.indexOf(el.getAttribute('col-id') || '');
+        const rowCells = Array.from(root.querySelectorAll('.ag-row'))
+          .filter(row => row.getAttribute('row-index') === rowIndex)
+          .flatMap(row => Array.from(row.querySelectorAll('.ag-cell[col-id]')))
+          .sort((a, b) => position(a) - position(b));
+        return buildRowCellTipContent(
+          rowCells.map(rowCell => {
+            const colDef = api
+              .getColumn(rowCell.getAttribute('col-id') || '')
+              ?.getColDef();
+            const context = colDef?.context as
+              | { isMetric?: boolean; isPercentMetric?: boolean }
+              | undefined;
+            return {
+              label: colDef?.headerName ?? '',
+              value: (rowCell.textContent || '').trim(),
+              isMetric: Boolean(context?.isMetric || context?.isPercentMetric),
+            };
+          }),
+          rowCells.indexOf(cell),
+        );
+      },
+    });
+
     return (
       <div style={containerStyles} ref={containerRef}>
         <div className="dropdown-controls-container">
@@ -819,7 +862,12 @@ const AgGridDataTable: FunctionComponent<AgGridTableProps> = memo(
           )}
         </div>
 
-        <div style={gridFlexStyles}>
+        <div
+          style={gridFlexStyles}
+          onMouseMove={cellTip.onMouseMove}
+          onMouseLeave={cellTip.onMouseLeave}
+          onClickCapture={cellTip.onClickCapture}
+        >
           <ThemedAgGridReact
             ref={gridRef}
             onGridReady={onGridReady}

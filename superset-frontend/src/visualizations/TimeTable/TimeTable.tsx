@@ -17,6 +17,7 @@
  * under the License.
  */
 import { useMemo, useRef, useState, useEffect, ReactNode } from 'react';
+import { buildRowCellTipContent, useCellTip } from '@superset-ui/core';
 import { InfoTooltip, TableView } from '@superset-ui/core/components';
 import { t } from '@apache-superset/core/translation';
 import { styled } from '@apache-superset/core/theme';
@@ -165,12 +166,46 @@ const TimeTable = ({
     [rowType, columnConfigs],
   );
 
+  // HSC customization: the card for a cell (shown on hover, pinned on click),
+  // shared with the other table charts. The first column names the row; the
+  // others follow `columnConfigs`. A sparkline keeps its own tooltip.
+  const cellTip = useCellTip({
+    // the table's hidden measuring row has cells without this class
+    cellSelector: 'tbody td.ant-table-cell',
+    getContent: cell => {
+      const tableRow = cell.closest('tr');
+      if (!tableRow || cell.querySelector('svg, canvas')) {
+        return null;
+      }
+      const tableCells = Array.from(
+        tableRow.querySelectorAll(':scope > td.ant-table-cell'),
+      );
+      return buildRowCellTipContent(
+        tableCells.map((tableCell, index) => {
+          const config = index === 0 ? undefined : columnConfigs[index - 1];
+          return {
+            label: index === 0 ? t('Metric') : (config?.label ?? ''),
+            value:
+              config?.colType === 'spark'
+                ? ''
+                : (tableCell.textContent || '').trim(),
+            isMetric: index > 0,
+          };
+        }),
+        tableCells.indexOf(cell),
+      );
+    },
+  });
+
   return (
     <TimeTableStyles
       data-test="time-table"
       className={className}
       height={height}
       hideTable={!isSizeStable}
+      onMouseMove={cellTip.onMouseMove}
+      onMouseLeave={cellTip.onMouseLeave}
+      onClickCapture={cellTip.onClickCapture}
     >
       <TableView
         className="table-no-hover"

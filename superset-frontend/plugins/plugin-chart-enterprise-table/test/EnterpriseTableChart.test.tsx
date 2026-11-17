@@ -458,3 +458,42 @@ describe('Phase 9: Table Calculations & Highlight Table Integration', () => {
     removeChildSpy.mockRestore();
   });
 });
+
+// HSC customization: the cell card shared by the table charts.
+test('shows the cell card on hover and pins it on click', () => {
+  render(<EnterpriseTableChart {...defaultProps} />);
+  const card = () =>
+    document.querySelector<HTMLElement>('.hsc-cell-tooltip') as HTMLElement;
+  // the lines sit in the card's shadow root
+  const lines = () =>
+    Array.from(
+      card().shadowRoot?.querySelectorAll('.hsc-cell-tooltip-body > div') ?? [],
+    ).map(line => line.textContent);
+  const sales = document.querySelector(
+    '[data-test="cell-sales-0"]',
+  ) as HTMLElement;
+
+  fireEvent.mouseMove(sales, { clientX: 10, clientY: 10 });
+  expect(card()).toHaveStyle({ display: 'block', pointerEvents: 'none' });
+  expect(lines()).toEqual([
+    'Region: North America',
+    'Website: https://example.com/na',
+    '',
+    'Sales: 100',
+  ]);
+
+  const region = document.querySelector(
+    '[data-test="cell-region-1"]',
+  ) as HTMLElement;
+  fireEvent.click(region, { clientX: 10, clientY: 10 });
+  expect(card()).toHaveAttribute('data-pinned', 'true');
+  expect(lines()).toEqual([
+    'Region: EMEA',
+    'Website: https://example.com/emea',
+    '',
+    'Sales: 200',
+    'Profit: -50',
+  ]);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(card()).toHaveStyle({ display: 'none' });
+});
