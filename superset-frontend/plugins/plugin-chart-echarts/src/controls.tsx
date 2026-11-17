@@ -19,6 +19,7 @@
 import { t } from '@apache-superset/core/translation';
 import { VizType } from '@superset-ui/core';
 import {
+  ControlPanelSectionConfig,
   ControlPanelsContainerProps,
   ControlSetItem,
   ControlSetRow,
@@ -627,4 +628,188 @@ export const showExtraControls: CustomControlItem = {
     renderTrigger: true,
     default: false,
   },
+};
+
+/**
+ * HSC customization: reference lines and trend lines (see utils/referenceLines.ts).
+ * Every control only redraws the chart; none of them runs the query again.
+ */
+const hasReferenceLines = ({ controls }: ControlPanelsContainerProps) =>
+  (Array.isArray(controls?.reference_lines?.value) &&
+    controls.reference_lines.value.length > 0) ||
+  String(controls?.reference_line_constants?.value ?? '').trim() !== '' ||
+  (controls?.reference_band?.value ?? 'none') !== 'none';
+
+export const referenceLinesSection: ControlPanelSectionConfig = {
+  label: t('Reference lines and trend'),
+  expanded: false,
+  controlSetRows: [
+    [
+      {
+        name: 'reference_lines',
+        config: {
+          type: 'SelectControl',
+          label: t('Reference lines'),
+          multi: true,
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceLines,
+          choices: [
+            ['average', t('Average')],
+            ['median', t('Median')],
+            ['min', t('Minimum')],
+            ['max', t('Maximum')],
+            ['p25', t('25th percentile')],
+            ['p75', t('75th percentile')],
+            ['p90', t('90th percentile')],
+            ['p95', t('95th percentile')],
+          ],
+          description: t(
+            'Draws a line at the chosen statistic of the values shown in the chart (after filters and row limits).',
+          ),
+        },
+      },
+    ],
+    [
+      {
+        name: 'reference_line_constants',
+        config: {
+          type: 'TextControl',
+          label: t('Constant lines'),
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceLineConstants,
+          placeholder: t('e.g. 100, 250'),
+          description: t(
+            'Draws a line at each number typed here, for a target or a limit. Separate several numbers with commas.',
+          ),
+        },
+      },
+    ],
+    [
+      {
+        name: 'reference_band',
+        config: {
+          type: 'SelectControl',
+          label: t('Reference band'),
+          clearable: false,
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceBand,
+          choices: [
+            ['none', t('None')],
+            ['min_max', t('Min - Max')],
+            ['iqr', t('IQR (25th - 75th percentile)')],
+            ['stdev', t('±1 Standard Deviation')],
+            ['custom', t('Custom bounds')],
+          ],
+          description: t(
+            'Shades a band across the chosen distribution range or custom target interval.',
+          ),
+        },
+      },
+    ],
+    [
+      {
+        name: 'reference_band_bounds',
+        config: {
+          type: 'BoundsControl',
+          label: t('Custom band bounds'),
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceBandBounds,
+          description: t(
+            'Lower and upper bounds for the custom reference band.',
+          ),
+          visibility: ({ controls }: ControlPanelsContainerProps) =>
+            controls?.reference_band?.value === 'custom',
+        },
+      },
+    ],
+    [
+      {
+        name: 'reference_line_scope',
+        config: {
+          type: 'SelectControl',
+          label: t('Compute statistics'),
+          clearable: false,
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceLineScope,
+          choices: [
+            ['all', t('Over all series together')],
+            ['series', t('For each series')],
+          ],
+          description: t(
+            'One set of lines/bands for the whole chart, or one set per series in the colour of that series.',
+          ),
+          visibility: hasReferenceLines,
+        },
+      },
+    ],
+    [
+      {
+        name: 'reference_line_labels',
+        config: {
+          type: 'CheckboxControl',
+          label: t('Label the reference lines'),
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.referenceLineLabels,
+          description: t(
+            'Writes the name and the value at the end of each line or band.',
+          ),
+          visibility: hasReferenceLines,
+        },
+      },
+    ],
+    [
+      {
+        name: 'show_trend_line',
+        config: {
+          type: 'CheckboxControl',
+          label: t('Trend line'),
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.showTrendLine,
+          description: t(
+            'Adds a fitted trend line for each series. It follows the values as drawn, so a stacked chart shows the trend of each part, not of the total.',
+          ),
+        },
+      },
+    ],
+    [
+      {
+        name: 'trend_line_model',
+        config: {
+          type: 'SelectControl',
+          label: t('Trend model'),
+          clearable: false,
+          renderTrigger: true,
+          default: DEFAULT_FORM_DATA.trendLineModel,
+          choices: [
+            ['linear', t('Linear')],
+            ['logarithmic', t('Logarithmic')],
+            ['exponential', t('Exponential')],
+            ['moving_average', t('Moving average')],
+          ],
+          description: t(
+            'Statistical curve or smoothing model fitted to each series.',
+          ),
+          visibility: ({ controls }: ControlPanelsContainerProps) =>
+            Boolean(controls?.show_trend_line?.value),
+        },
+      },
+    ],
+    [
+      {
+        name: 'trend_line_window',
+        config: {
+          type: 'TextControl',
+          label: t('Moving average window'),
+          renderTrigger: true,
+          isInt: true,
+          min: 2,
+          default: DEFAULT_FORM_DATA.trendLineWindow,
+          description: t('Number of trailing points averaged per step (>= 2).'),
+          visibility: ({ controls }: ControlPanelsContainerProps) =>
+            Boolean(controls?.show_trend_line?.value) &&
+            controls?.trend_line_model?.value === 'moving_average',
+        },
+      },
+    ],
+  ],
 };

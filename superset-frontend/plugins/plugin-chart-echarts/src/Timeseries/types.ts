@@ -110,6 +110,16 @@ export type EchartsTimeseriesFormData = QueryFormData & {
   xAxisBounds: [number | undefined | null, number | undefined | null];
   yAxisBounds: [number | undefined | null, number | undefined | null];
   zoomable: boolean;
+  /** HSC customization: reference lines, reference bands and trend models (utils/referenceLines.ts). */
+  referenceLines?: string[];
+  referenceLineConstants?: string;
+  referenceLineScope?: 'all' | 'series';
+  referenceLineLabels?: boolean;
+  referenceBand?: 'none' | 'min_max' | 'iqr' | 'stdev' | 'custom';
+  referenceBandBounds?: [number | null, number | null];
+  showTrendLine?: boolean;
+  trendLineModel?: 'linear' | 'logarithmic' | 'exponential' | 'moving_average';
+  trendLineWindow?: number;
   richTooltip: boolean;
   xAxisLabelRotation: number;
   xAxisLabelInterval: number | string;

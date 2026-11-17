@@ -139,6 +139,11 @@ import {
 } from '../constants';
 import { getDefaultTooltip } from '../utils/tooltip';
 import {
+  isTrendSeriesId,
+  parseReferenceConstants,
+  withReferenceAnalytics,
+} from '../utils/referenceLines';
+import {
   createDedupXAxisFormatter,
   createSpacedXAxisFormatter,
   getBoundaryTimeFormatter,
@@ -457,6 +462,15 @@ export default function transformProps(
     tooltipTruncation,
     truncateXAxis,
     truncateYAxis,
+    referenceLines,
+    referenceLineConstants,
+    referenceLineScope,
+    referenceLineLabels,
+    referenceBand,
+    referenceBandBounds,
+    showTrendLine,
+    trendLineModel,
+    trendLineWindow,
     xAxis: xAxisOrig,
     xAxisBounds,
     xAxisForceCategorical,
@@ -1701,8 +1715,26 @@ export default function transformProps(
   const nativeLegendVisible = isLegendVisible && !usesCustomLegend;
   // Use the exact final ordering ECharts receives. Forecast components share
   // a legend name, and ECharts takes the first matching series as its visual.
+  // HSC customization: reference lines and trend lines, computed from the
+  // series as drawn. Annotation series (after the data series) get none.
+  const analyticsSeries = withReferenceAnalytics(series, {
+    statistics: ensureIsArray(referenceLines),
+    constants: parseReferenceConstants(referenceLineConstants),
+    scope: referenceLineScope === 'series' ? 'series' : 'all',
+    showLabels: referenceLineLabels !== false,
+    bandType: referenceBand ?? 'none',
+    bandBounds: referenceBandBounds,
+    showTrendLine: Boolean(showTrendLine),
+    trendLineModel: trendLineModel ?? 'linear',
+    trendLineWindow: Number(trendLineWindow) || 3,
+    isHorizontal,
+    observationCount: observationSeriesCount,
+    formatValue: value =>
+      (forcePercentFormatter ? percentFormatter : defaultFormatter)(value),
+    neutralColor: theme.colorTextSecondary,
+  });
   const renderedSeries = dedupSeries(
-    reorderForecastSeries([...series]) as SeriesOption[],
+    reorderForecastSeries([...analyticsSeries]) as SeriesOption[],
   );
   const getLegendLayout = (candidateLegendMargin?: string | number | null) => {
     const padding = getPadding(
@@ -2018,9 +2050,12 @@ export default function transformProps(
             params[0].axisValueLabel ??
             params[0].value[xIndex])
           : params.value[xIndex];
-        const forecastValue: CallbackDataParams[] = richTooltip
-          ? params
-          : [params];
+        // a trend line is a drawn aid, not a value of the data
+        const forecastValue: CallbackDataParams[] = (
+          richTooltip ? params : [params]
+        ).filter(
+          (param: CallbackDataParams) => !isTrendSeriesId(param.seriesId),
+        );
         const sortedKeys = collapseForecastKeys(
           extractTooltipKeys(
             forecastValue,

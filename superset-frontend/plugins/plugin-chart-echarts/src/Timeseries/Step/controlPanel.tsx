@@ -46,6 +46,7 @@ import {
   xAxisLabelRotation,
   xAxisLabelInterval,
   forceMaxInterval,
+  referenceLinesSection,
 } from '../../controls';
 
 const {
@@ -65,6 +66,7 @@ const config: ControlPanelConfig = {
     sections.advancedAnalyticsControls,
     sections.annotationsAndLayersControls,
     sections.forecastIntervalControls,
+    referenceLinesSection,
     sections.titleControls,
     {
       label: t('Chart Options'),

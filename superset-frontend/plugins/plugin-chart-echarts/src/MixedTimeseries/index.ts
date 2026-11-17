@@ -73,6 +73,8 @@ export default class EchartsTimeseriesChartPlugin extends EchartsChartPlugin<
         thumbnailDark,
         tags: [
           t('Advanced-Analytics'),
+          t('Comparison'),
+          t('Dual-Axis'),
           t('ECharts'),
           t('Line'),
           t('Multi-Variables'),
