@@ -48,6 +48,7 @@ import {
   gridlines,
   valueAxisLabels,
   forceMaxInterval,
+  referenceLinesSection,
 } from '../../controls';
 import { AreaChartStackControlOptions } from '../../constants';
 
@@ -68,6 +69,7 @@ const config: ControlPanelConfig = {
     sections.advancedAnalyticsControls,
     sections.annotationsAndLayersControls,
     sections.forecastIntervalControls,
+    referenceLinesSection,
     sections.titleControls,
     {
       label: t('Chart Options'),

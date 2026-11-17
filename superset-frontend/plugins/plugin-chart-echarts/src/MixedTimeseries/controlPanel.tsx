@@ -31,6 +31,7 @@ import {
   sharedControls,
   DEFAULT_SORT_SERIES_DATA,
   SORT_SERIES_CHOICES,
+  xAxisForceCategoricalControl,
 } from '@superset-ui/chart-controls';
 
 import { DEFAULT_FORM_DATA } from './types';
@@ -376,7 +377,11 @@ const config: ControlPanelConfig = {
     {
       label: t('Shared query fields'),
       expanded: true,
-      controlSetRows: [['x_axis'], ['time_grain_sqla']],
+      controlSetRows: [
+        ['x_axis'],
+        ['time_grain_sqla'],
+        [xAxisForceCategoricalControl],
+      ],
     },
     createQuerySection(t('Query A'), ''),
     createAdvancedAnalyticsSection(t('Advanced analytics Query A'), ''),
