@@ -247,6 +247,11 @@ COLUMN_FORM_DATA_PARAMS = [
     "columns",
     "entity",
     "groupby",
+    # Pivot Table (pivot_table_v2) keeps its dimensions here, not under `groupby`. A
+    # pivot chart saved without a query context (for example one created through the
+    # API) would otherwise lose the verbose names of its row and column dimensions.
+    "groupbyColumns",
+    "groupbyRows",
     "order_by_cols",
     "series",
 ]

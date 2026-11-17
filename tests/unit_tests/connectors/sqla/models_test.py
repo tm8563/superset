@@ -1895,6 +1895,43 @@ def test_data_for_slices_preserves_dynamic_currency_column(
     mock_slice.get_query_context.assert_not_called()
 
 
+def test_data_for_slices_keeps_pivot_dimensions_without_query_context(
+    mocker: MockerFixture,
+) -> None:
+    """A pivot chart without a saved query context keeps its dimensions' metadata."""
+    database = mocker.MagicMock()
+    database.id = 1
+
+    table = SqlaTable(
+        table_name="test_table",
+        database=database,
+        columns=[
+            TableColumn(column_name="state", verbose_name="State name"),
+            TableColumn(column_name="month", verbose_name="Month"),
+            TableColumn(column_name="unused", verbose_name="Unused"),
+        ],
+        metrics=[],
+    )
+
+    mock_slice = mocker.MagicMock()
+    mock_slice.form_data = {
+        "viz_type": "pivot_table_v2",
+        "groupbyRows": ["state"],
+        "groupbyColumns": ["month"],
+    }
+    mock_slice.query_context = None
+
+    result = table.data_for_slices([mock_slice])
+
+    assert [column["column_name"] for column in result["columns"]] == [
+        "state",
+        "month",
+    ]
+    assert result["verbose_map"]["state"] == "State name"
+    assert result["verbose_map"]["month"] == "Month"
+    assert "unused" not in result["verbose_map"]
+
+
 @pytest.mark.parametrize(
     "invalid_column",
     [
