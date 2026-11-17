@@ -1,0 +1,7 @@
+# Extra data science, statistical ML, and script-visual packages installed in the
+# superset stage for Key Influencers (ML) and Python Visual (Matplotlib/Seaborn).
+fonttools>=4.67.0,<5.0.0
+matplotlib>=3.9,<3.11
+scikit-learn>=1.5,<1.8
+scipy>=1.13,<1.16
+seaborn>=0.13,<0.14

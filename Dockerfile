@@ -341,10 +341,14 @@ USER root
 # mysqlclient needs the MySQL client dev headers + pkg-config to build.
 # Playwright's bundled Node needs libatomic before installing browser dependencies.
 # Keep these extra dependencies out of the minimal `lean` stage.
+# Also include R runtime + ggplot2 + jsonlite for the sandboxed R Script Visual.
 RUN /app/docker/apt-install.sh \
     libatomic1 \
     pkg-config \
-    default-libmysqlclient-dev
+    default-libmysqlclient-dev \
+    r-base-core \
+    r-cran-ggplot2 \
+    r-cran-jsonlite
 
 # Bundle the common metadata/analytics drivers (postgres, mysql) and the
 # MCP server dependencies (fastmcp) so the default image is usable without
@@ -353,8 +357,9 @@ RUN /app/docker/apt-install.sh \
 # build-essential just for the build and purges it afterward (the lean base
 # ships no compiler). The mysql client lib installed above stays, so the
 # compiled extension can link against it at runtime.
+COPY requirements/ai-viz.txt requirements/
 RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
-    /app/docker/pip-install.sh --requires-build-essential .[postgres,mysql,fastmcp]
+    /app/docker/pip-install.sh --requires-build-essential .[postgres,mysql,fastmcp] -r requirements/ai-viz.txt
 
 # Bundle Playwright + a headless Chromium so Alerts & Reports and thumbnail
 # generation work out of the box. Installed directly (rather than via the
