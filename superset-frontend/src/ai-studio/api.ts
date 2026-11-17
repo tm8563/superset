@@ -1,6 +1,6 @@
-import { SupersetClient } from "@superset-ui/core";
+import { SupersetClient } from '@superset-ui/core';
 
-const BASE = "/api/v1/ai-studio";
+const BASE = '/api/v1/ai-studio';
 
 export type Provider = {
   id: string;
@@ -15,6 +15,8 @@ export type Provider = {
 export type MCPTool = {
   name: string;
   group: string;
+  permission?: string;
+  description?: string;
   can_use: boolean;
 };
 
@@ -32,16 +34,50 @@ export type SqlLabContext = {
   [key: string]: unknown;
 };
 
+export type ExploreContextInput = {
+  chart_id?: number;
+  datasource_id?: number;
+  datasource_type?: string;
+  viz_type?: string;
+  form_data?: Record<string, unknown>;
+  chart_name?: string;
+};
+
+export type ExploreContext = {
+  view?: string;
+  chart_id?: number | null;
+  chart_name?: string | null;
+  datasource_id?: number | null;
+  datasource_type?: string | null;
+  datasource_name?: string | null;
+  viz_type?: string | null;
+  metrics?: unknown[];
+  groupby?: string[];
+  filters?: Array<Record<string, unknown>>;
+  time_range?: string | null;
+  granularity_sqla?: string | null;
+  row_limit?: number | null;
+  columns?: Array<{ name: string; type: string; is_dttm?: boolean }>;
+  available_metrics?: Array<{ name: string; label?: string }>;
+  permissions?: {
+    chart_read?: boolean;
+    chart_write?: boolean;
+    datasource_read?: boolean;
+  };
+  [key: string]: unknown;
+};
+
 export type ToolCallAudit = {
   tool: string;
-  argument_keys: string[];
-  status: "ok" | "error";
+  argument_keys?: string[];
+  arguments?: number;
+  status: 'ok' | 'error' | 'withheld';
   latency_ms: number;
 };
 
 export type Attachment = {
   id: string;
-  kind: "image" | "document";
+  kind: 'image' | 'document';
   original_filename: string;
   content_type: string;
   size_bytes: number;
@@ -67,6 +103,14 @@ export type Change = {
   before: Record<string, unknown>;
   after: Record<string, unknown>;
   rationale?: string;
+  checkpoint_id?: string | null;
+  restored?: boolean;
+};
+
+export type PrivacyStatus = {
+  guard_ready: boolean;
+  remote_allowed: boolean;
+  judge_configured: boolean;
 };
 
 export type StudioBootstrap = {
@@ -75,10 +119,14 @@ export type StudioBootstrap = {
   tools: MCPTool[];
   mcp_enabled: boolean;
   is_admin: boolean;
+  privacy?: PrivacyStatus;
 };
+
+export type ApiFormat = 'openai' | 'anthropic' | 'gemini' | 'azure';
 
 export type AdminProvider = Provider & {
   base_url: string;
+  api_format?: ApiFormat;
   has_api_key: boolean;
   effort_param?: string;
   enabled: boolean;
@@ -89,6 +137,7 @@ export type AdminProvider = Provider & {
 export type AdminProviderInput = {
   label: string;
   base_url: string;
+  api_format?: ApiFormat;
   api_key?: string;
   default_model?: string;
   models?: string[];
@@ -98,7 +147,13 @@ export type AdminProviderInput = {
   enabled?: boolean;
 };
 
-export type ChatMessage = { role: "user" | "assistant"; content: string };
+export type MessageUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+};
+
+export type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
 export async function getStudioBootstrap(): Promise<StudioBootstrap> {
   const { json } = await SupersetClient.get({ endpoint: `${BASE}/bootstrap` });
@@ -122,21 +177,32 @@ export async function getSqlLabContext(params: {
   const query = new URLSearchParams({
     database_id: String(params.databaseId),
   });
-  if (params.schema) query.set("schema", params.schema);
-  if (params.table) query.set("table", params.table);
+  if (params.schema) query.set('schema', params.schema);
+  if (params.table) query.set('table', params.table);
   const { json } = await SupersetClient.get({
     endpoint: `${BASE}/context/sql_lab?${query.toString()}`,
   });
   return json as SqlLabContext;
 }
 
+export async function getExploreContext(
+  payload: ExploreContextInput,
+): Promise<ExploreContext> {
+  const { json } = await SupersetClient.post({
+    endpoint: `${BASE}/context/explore`,
+    jsonPayload: payload,
+  });
+  const body = json as { context?: ExploreContext } | undefined;
+  return body?.context ?? (json as ExploreContext);
+}
+
 export async function uploadAttachment(file: File): Promise<Attachment> {
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append('file', file);
   const { json } = await SupersetClient.post({
     endpoint: `${BASE}/attachments`,
     body: formData,
-    headers: { Accept: "application/json" },
+    headers: { Accept: 'application/json' },
   });
   return json as Attachment;
 }
@@ -169,6 +235,21 @@ export async function rejectChange(id: string): Promise<Change> {
     endpoint: `${BASE}/changes/${id}/reject`,
   });
   return json as Change;
+}
+
+export async function restoreCheckpoint(checkpointId: string): Promise<void> {
+  await SupersetClient.post({
+    endpoint: `${BASE}/checkpoints/${checkpointId}/restore`,
+  });
+}
+
+export async function getTaskAnswer(
+  taskId: string,
+): Promise<{ content: string; usage?: MessageUsage }> {
+  const { json } = await SupersetClient.get({
+    endpoint: `${BASE}/tasks/${taskId}/answer`,
+  });
+  return json as { content: string; usage?: MessageUsage };
 }
 
 export async function getAdminProviders(): Promise<AdminProvider[]> {
@@ -205,6 +286,31 @@ export async function deleteAdminProvider(id: string): Promise<void> {
   });
 }
 
+export async function testAdminProvider(
+  payload: Partial<AdminProviderInput> & { provider_id?: string },
+): Promise<{ ok: boolean; model: string; latency_ms: number; reply: string }> {
+  const { json } = await SupersetClient.post({
+    endpoint: `${BASE}/admin/providers/test`,
+    jsonPayload: payload,
+  });
+  return json as {
+    ok: boolean;
+    model: string;
+    latency_ms: number;
+    reply: string;
+  };
+}
+
+export async function discoverAdminProviderModels(
+  payload: Partial<AdminProviderInput> & { provider_id?: string },
+): Promise<{ models: string[] }> {
+  const { json } = await SupersetClient.post({
+    endpoint: `${BASE}/admin/providers/models`,
+    jsonPayload: payload,
+  });
+  return json as { models: string[] };
+}
+
 export async function errorMessage(
   error: unknown,
   fallback: string,
@@ -214,7 +320,7 @@ export async function errorMessage(
       .clone()
       .json()
       .catch(() => undefined)) as { message?: unknown } | undefined;
-    if (typeof payload?.message === "string") return payload.message;
+    if (typeof payload?.message === 'string') return payload.message;
   }
   return error instanceof Error ? error.message : fallback;
 }
@@ -234,6 +340,7 @@ export async function submitChat(payload: {
     table?: string;
     sql?: string;
   };
+  explore_context?: ExploreContextInput | Record<string, unknown>;
   attachment_ids?: string[];
   messages: ChatMessage[];
   effort?: string;
@@ -246,15 +353,19 @@ export async function submitChat(payload: {
 }
 
 export type GtfTaskStatus =
-  | "pending"
-  | "in_progress"
-  | "success"
-  | "failure"
-  | "aborting"
-  | "aborted"
-  | "timed_out";
+  | 'pending'
+  | 'in_progress'
+  | 'success'
+  | 'failure'
+  | 'aborting'
+  | 'aborted'
+  | 'timed_out';
 
-export type GtfChatPayload = { content?: string; usage?: unknown; error?: string };
+export type GtfChatPayload = {
+  content?: string;
+  usage?: MessageUsage;
+  error?: string;
+};
 
 export type GtfTask = {
   uuid: string;
@@ -264,10 +375,10 @@ export type GtfTask = {
 
 // Mirrors superset_core.tasks.types.TaskStatus's TERMINAL_STATES.
 const GTF_TERMINAL_STATUSES = new Set<GtfTaskStatus>([
-  "success",
-  "failure",
-  "aborted",
-  "timed_out",
+  'success',
+  'failure',
+  'aborted',
+  'timed_out',
 ]);
 
 export function isGtfTaskTerminal(status: GtfTaskStatus): boolean {
@@ -299,14 +410,19 @@ export async function cancelGtfTask(uuid: string): Promise<void> {
  */
 export async function pollGtfTaskUntilTerminal(
   uuid: string,
-  options: { intervalMs?: number; shouldStop?: () => boolean } = {},
+  options: {
+    intervalMs?: number;
+    shouldStop?: () => boolean;
+    onProgress?: (task: GtfTask) => void;
+  } = {},
 ): Promise<GtfTask> {
-  const { intervalMs = 1000, shouldStop = () => false } = options;
+  const { intervalMs = 1000, shouldStop = () => false, onProgress } = options;
   for (;;) {
     const current = await getGtfTask(uuid);
+    onProgress?.(current);
     if (isGtfTaskTerminal(current.status) || shouldStop()) return current;
     // eslint-disable-next-line no-await-in-loop
-    await new Promise((resolve) => {
+    await new Promise(resolve => {
       window.setTimeout(resolve, intervalMs);
     });
   }

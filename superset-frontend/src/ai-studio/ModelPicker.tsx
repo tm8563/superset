@@ -1,105 +1,106 @@
-import { css } from "@apache-superset/core/theme";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Provider } from "./api";
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+import { css, useTheme } from '@apache-superset/core/theme';
+import { Icons } from '@superset-ui/core/components';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import type { Provider } from './api';
+import { getStudioPalette, makeScrollAreaCss } from './themeTokens';
 
-type Category = "all" | "code" | "image" | "search";
+type Category = 'all' | 'reasoning' | 'vision' | 'code';
 
 const categories: Array<{ id: Category; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "code", label: "Code" },
-  { id: "image", label: "Image" },
-  { id: "search", label: "Search" },
+  { id: 'all', label: 'All' },
+  { id: 'reasoning', label: 'Reasoning' },
+  { id: 'vision', label: 'Vision' },
+  { id: 'code', label: 'Code / SQL' },
 ];
 
-const categoryCapability: Record<Exclude<Category, "all">, string> = {
-  code: "code",
-  image: "vision",
-  search: "search",
+const categoryCapability: Record<Exclude<Category, 'all'>, string> = {
+  reasoning: 'thinking',
+  vision: 'vision',
+  code: 'code',
 };
 
 type ModelRow = {
   providerId: string;
   providerLabel: string;
   model: string;
-  isDefault: boolean;
   capabilities: string[];
-  configured: boolean;
   effortCapable: boolean;
+  configured: boolean;
 };
 
 function flattenModels(providers: Provider[]): ModelRow[] {
-  return providers.flatMap((provider) => {
+  return providers.flatMap(provider => {
     const models = provider.models.length
       ? provider.models
       : provider.default_model
         ? [provider.default_model]
         : [];
-    return models.map((model) => ({
+    return models.map(model => ({
       providerId: provider.id,
       providerLabel: provider.label,
       model,
-      isDefault: model === provider.default_model,
-      capabilities: provider.capabilities,
+      capabilities: provider.capabilities ?? [],
+      effortCapable: (provider.effort_levels?.length ?? 0) > 0,
       configured: provider.configured,
-      // Defensive: effort_levels is a newer field a not-yet-rebuilt backend
-      // may not send yet, even though the type declares it required.
-      effortCapable: (provider.effort_levels ?? []).length > 0,
     }));
   });
 }
 
-// Ollama's own naming convention for a locally-referenced pointer to a
-// model actually served through Ollama Cloud (via the local daemon's
-// stored cloud login) -- 0 MB local footprint, network-dependent, distinct
-// enough from a fully local model that a "local" provider showing one is
-// worth calling out rather than leaving it looking like a labeling mistake.
-// The "cloud" tag shows up two ways depending on whether the model also
-// carries a size variant: a bare tag (`glm-5.1:cloud`) or a size-suffixed
-// one (`gpt-oss:120b-cloud`) -- both end in "cloud" preceded by either
-// separator, never as part of an unrelated word, so a single suffix check
-// covers both without over-matching.
 function isOllamaCloudModel(model: string): boolean {
-  return model.endsWith(":cloud") || model.endsWith("-cloud");
+  return /:cloud$/i.test(model) || /-cloud$/i.test(model);
 }
 
-function providerIcon(providerLabel: string): string {
+function providerBadgeIcon(providerLabel: string): ReactNode {
   const key = providerLabel.toLowerCase();
-  if (key.includes("openai")) return "◉";
-  if (key.includes("anthropic") || key.includes("claude")) return "✦";
-  if (key.includes("gemini") || key.includes("google")) return "◆";
-  if (key.includes("ollama")) return "○";
-  if (key.includes("openrouter")) return "↗";
-  return "◉";
+  if (key.includes('ollama') || key.includes('local')) {
+    return <Icons.DesktopOutlined aria-hidden="true" />;
+  }
+  return <Icons.ApiOutlined aria-hidden="true" />;
 }
 
-function capabilityIcon(capability: string): string | undefined {
-  if (capability === "vision") return "🖼";
-  if (capability === "code") return "⌨";
-  if (capability === "search") return "🔎";
+function capabilityBadge(
+  capability: string,
+): { icon: ReactNode; title: string } | undefined {
+  if (capability === 'vision')
+    return {
+      icon: <Icons.EyeOutlined aria-hidden="true" />,
+      title: 'Supports image attachments',
+    };
+  if (capability === 'code')
+    return {
+      icon: <Icons.ConsoleSqlOutlined aria-hidden="true" />,
+      title: 'SQL & code optimization',
+    };
+  if (capability === 'search')
+    return {
+      icon: <Icons.SearchOutlined aria-hidden="true" />,
+      title: 'Search capable',
+    };
+  if (capability === 'tools')
+    return {
+      icon: <Icons.FunctionOutlined aria-hidden="true" />,
+      title: 'Superset tool calling',
+    };
   return undefined;
 }
-
-const rowCss = css`
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 9px 10px;
-  text-align: left;
-
-  &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.035);
-  }
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-`;
 
 function ModelPickerBody({
   providers,
@@ -112,17 +113,22 @@ function ModelPickerBody({
   selectedModel?: string;
   onSelect: (providerId: string, model: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<Category>("all");
+  const theme = useTheme();
+  const p = getStudioPalette(theme);
+  const scrollCss = makeScrollAreaCss(theme);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<Category>('all');
   const rows = useMemo(() => flattenModels(providers), [providers]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter((row) => {
+    return rows.filter(row => {
       if (
-        category !== "all" &&
+        category !== 'all' &&
         !row.capabilities.includes(categoryCapability[category])
-      )
+      ) {
         return false;
+      }
       if (!q) return true;
       return (
         row.model.toLowerCase().includes(q) ||
@@ -133,29 +139,43 @@ function ModelPickerBody({
 
   return (
     <>
-      <input
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search models…"
-        aria-label="Search models"
+      <div
         css={css`
-          width: 100%;
-          height: 38px;
-          border: 1px solid rgba(255, 255, 255, 0.08);
-          border-radius: 10px;
-          background: rgba(255, 255, 255, 0.03);
-          color: #eef4ff;
-          font: inherit;
-          font-size: 12px;
-          outline: none;
-          padding: 0 12px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          border: 1px solid ${p.borderControl};
+          border-radius: ${theme.borderRadius ?? 6}px;
+          background: ${p.surface};
+          padding: 0 10px;
           margin-bottom: 10px;
-
-          &:focus {
-            border-color: rgba(110, 168, 255, 0.4);
+          &:focus-within {
+            border-color: ${p.primary};
+            box-shadow: 0 0 0 2px ${p.surfaceActive};
           }
         `}
-      />
+      >
+        <Icons.SearchOutlined
+          aria-hidden="true"
+          style={{ color: p.textSecondary, fontSize: 13 }}
+        />
+        <input
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Search models…"
+          aria-label="Search models"
+          css={css`
+            flex: 1;
+            height: 34px;
+            border: 0;
+            background: transparent;
+            color: ${p.text};
+            font: inherit;
+            font-size: 12px;
+            outline: none;
+          `}
+        />
+      </div>
       <div
         css={css`
           display: flex;
@@ -164,97 +184,99 @@ function ModelPickerBody({
           margin-bottom: 10px;
         `}
       >
-        {categories.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setCategory(item.id)}
-            css={css`
-              flex: 0 0 auto;
-              border: 1px solid
-                ${category === item.id
-                  ? "rgba(110, 168, 255, 0.4)"
-                  : "rgba(255, 255, 255, 0.08)"};
-              border-radius: 8px;
-              background: ${category === item.id
-                ? "rgba(110, 168, 255, 0.14)"
-                : "rgba(255, 255, 255, 0.025)"};
-              color: ${category === item.id ? "#dceaff" : "#9db0c9"};
-              cursor: pointer;
-              font-size: 10px;
-              padding: 6px 10px;
-            `}
-          >
-            {item.label}
-          </button>
-        ))}
+        {categories.map(item => {
+          const active = category === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setCategory(item.id)}
+              css={css`
+                flex: 0 0 auto;
+                border: 1px solid ${active ? p.borderActive : p.border};
+                border-radius: ${theme.borderRadius ?? 6}px;
+                background: ${active ? p.surfaceActive : p.surfaceSubtle};
+                color: ${active ? p.primaryText : p.textSecondary};
+                cursor: pointer;
+                font-size: 12px;
+                font-weight: ${active ? 600 : 500};
+                padding: 4px 10px;
+              `}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
       <div
         css={css`
+          ${scrollCss};
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 4px;
           max-height: 320px;
           overflow-y: auto;
-          scrollbar-width: thin;
-          scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
-
-          &::-webkit-scrollbar {
-            width: 8px;
-          }
-          &::-webkit-scrollbar-track {
-            background: transparent;
-          }
-          &::-webkit-scrollbar-thumb {
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.14);
-          }
-          &::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.26);
-          }
         `}
       >
         {filtered.length === 0 && (
           <div
             css={css`
               padding: 16px 8px;
-              color: #7f93af;
-              font-size: 11px;
+              color: ${p.textSecondary};
+              font-size: 12px;
               text-align: center;
             `}
           >
             No models match.
           </div>
         )}
-        {filtered.map((row) => {
+        {filtered.map(row => {
           const active =
-            row.providerId === selectedProviderId && row.model === selectedModel;
+            row.providerId === selectedProviderId &&
+            row.model === selectedModel;
           return (
             <button
               key={`${row.providerId}/${row.model}`}
               type="button"
               onClick={() => onSelect(row.providerId, row.model)}
               css={css`
-                ${rowCss};
-                ${active
-                  ? "border-color: rgba(110, 168, 255, 0.35); background: rgba(110, 168, 255, 0.08);"
-                  : ""}
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                width: 100%;
+                border: 1px solid ${active ? p.borderActive : 'transparent'};
+                border-radius: ${theme.borderRadius ?? 6}px;
+                background: ${active ? p.surfaceActive : 'transparent'};
+                color: ${p.text};
+                cursor: pointer;
+                padding: 8px 10px;
+                text-align: left;
+                transition:
+                  background 120ms ease,
+                  border-color 120ms ease;
+
+                &:hover {
+                  border-color: ${active ? p.borderActive : p.border};
+                  background: ${active ? p.surfaceActive : p.surfaceHover};
+                }
               `}
             >
               <span
+                aria-hidden="true"
                 css={css`
                   display: grid;
-                  width: 26px;
-                  height: 26px;
+                  width: 28px;
+                  height: 28px;
                   flex: 0 0 auto;
                   place-items: center;
-                  border-radius: 8px;
-                  background: rgba(255, 255, 255, 0.05);
-                  color: #a9c8ff;
-                  font-size: 12px;
+                  border: 1px solid ${p.border};
+                  border-radius: ${theme.borderRadius ?? 6}px;
+                  background: ${p.surfaceSubtle};
+                  color: ${p.primaryText};
+                  font-size: 13px;
                 `}
               >
-                {providerIcon(row.providerLabel)}
+                {providerBadgeIcon(row.providerLabel)}
               </span>
               <span
                 css={css`
@@ -266,15 +288,16 @@ function ModelPickerBody({
                   css={css`
                     display: flex;
                     align-items: center;
-                    gap: 5px;
+                    gap: 6px;
                     overflow: hidden;
                   `}
                 >
                   <span
                     css={css`
                       overflow: hidden;
-                      color: #eaf3ff;
-                      font-size: 11px;
+                      color: ${p.text};
+                      font-size: 12px;
+                      font-weight: ${active ? 600 : 500};
                       text-overflow: ellipsis;
                       white-space: nowrap;
                     `}
@@ -283,28 +306,28 @@ function ModelPickerBody({
                   </span>
                   {isOllamaCloudModel(row.model) && (
                     <span
-                      title="Referenced locally, but this model actually runs on Ollama Cloud via the server's own Ollama login -- not fully local inference."
+                      title="Referenced locally, but runs on Ollama Cloud via the server Ollama login."
                       css={css`
                         flex: 0 0 auto;
-                        border: 1px solid rgba(255, 200, 87, 0.25);
+                        border: 1px solid ${p.warningBorder};
                         border-radius: 999px;
-                        background: rgba(255, 200, 87, 0.1);
-                        color: #ffd479;
-                        font-size: 8px;
-                        letter-spacing: 0.03em;
+                        background: ${p.warningBg};
+                        color: ${p.warning};
+                        font-size: 12px;
+                        font-weight: 600;
                         padding: 1px 6px;
                         white-space: nowrap;
                       `}
                     >
-                      ☁ CLOUD
+                      Cloud
                     </span>
                   )}
                 </span>
                 <span
                   css={css`
                     display: block;
-                    color: #7f93af;
-                    font-size: 9px;
+                    color: ${p.textSecondary};
+                    font-size: 12px;
                   `}
                 >
                   {row.providerLabel}
@@ -315,30 +338,31 @@ function ModelPickerBody({
                   display: flex;
                   flex: 0 0 auto;
                   align-items: center;
-                  gap: 4px;
+                  gap: 6px;
+                  color: ${p.textSecondary};
+                  font-size: 12px;
                 `}
               >
-                {row.capabilities.map((capability) => {
-                  const icon = capabilityIcon(capability);
-                  return icon ? <span key={capability}>{icon}</span> : null;
+                {row.capabilities.map(capability => {
+                  const badge = capabilityBadge(capability);
+                  return badge ? (
+                    <span key={capability} title={badge.title}>
+                      {badge.icon}
+                    </span>
+                  ) : null;
                 })}
                 {row.effortCapable && (
-                  <span
-                    title="Supports reasoning effort"
-                    css={css`
-                      font-size: 9px;
-                    `}
-                  >
-                    ⚙
+                  <span title="Supports reasoning effort">
+                    <Icons.ThunderboltOutlined aria-hidden="true" />
                   </span>
                 )}
                 <span
-                  title={row.configured ? "API key set" : "No API key set"}
+                  title={row.configured ? 'Configured' : 'Not configured'}
                   css={css`
-                    width: 6px;
-                    height: 6px;
+                    width: 7px;
+                    height: 7px;
                     border-radius: 50%;
-                    background: ${row.configured ? "#43d89e" : "#5b6b82"};
+                    background: ${row.configured ? p.success : p.textTertiary};
                   `}
                 />
               </span>
@@ -355,7 +379,7 @@ type ModelPickerProps = {
   selectedProviderId: string;
   selectedModel?: string;
   onSelect: (providerId: string, model: string) => void;
-  variant: "embedded" | "overlay";
+  variant: 'embedded' | 'overlay';
   onCloseOverlay?: () => void;
 };
 
@@ -367,15 +391,20 @@ export default function ModelPicker({
   variant,
   onCloseOverlay,
 }: ModelPickerProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const theme = useTheme();
+  const p = getStudioPalette(theme);
+  const overlayRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (variant !== "overlay") return undefined;
+    if (variant !== 'overlay') return undefined;
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseOverlay?.();
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onCloseOverlay?.();
+      }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
   }, [variant, onCloseOverlay]);
 
   const body = (
@@ -390,14 +419,14 @@ export default function ModelPicker({
     />
   );
 
-  if (variant === "embedded") {
+  if (variant === 'embedded') {
     return <div>{body}</div>;
   }
 
   return (
     <div
       role="presentation"
-      onClick={(event) => {
+      onClick={event => {
         if (event.target === event.currentTarget) onCloseOverlay?.();
       }}
       css={css`
@@ -405,30 +434,36 @@ export default function ModelPicker({
         z-index: 40;
         inset: 0;
         display: flex;
-        align-items: flex-end;
+        align-items: flex-start;
         justify-content: center;
-        background: rgba(3, 8, 16, 0.55);
-        backdrop-filter: blur(6px);
-        padding: 0 14px 84px;
+        background: ${p.scrim};
+        padding: 56px 14px 14px;
       `}
     >
-      <div
+      <dialog
+        open
         ref={overlayRef}
+        aria-modal="true"
         aria-label="Select a model"
         css={css`
+          display: flex;
+          flex-direction: column;
+          position: static;
+          margin: 0;
           width: 100%;
           max-width: 420px;
-          max-height: 70%;
+          max-height: 75%;
           overflow: hidden;
-          border: 1px solid rgba(110, 168, 255, 0.22);
-          border-radius: 16px;
-          background: #0c1728;
-          box-shadow: 0 28px 80px rgba(0, 0, 0, 0.38);
+          border: 1px solid ${p.border};
+          border-radius: ${theme.borderRadiusLG ?? 10}px;
+          background: ${p.surfaceElevated};
+          color: ${p.text};
+          box-shadow: ${p.shadow};
           padding: 12px;
         `}
       >
         {body}
-      </div>
+      </dialog>
     </div>
   );
 }

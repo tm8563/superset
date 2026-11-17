@@ -45,6 +45,13 @@ import reducerIndex from 'spec/helpers/reducerIndex';
 import * as exploreActions from 'src/explore/actions/exploreActions';
 import * as chartActions from 'src/components/Chart/chartAction';
 import * as datasourceActions from 'src/dashboard/actions/datasources';
+import {
+  openAIStudioDocked,
+  openAIStudioFloating,
+  resetAIStudioStateForTests,
+} from 'src/ai-studio';
+import { openVersionHistoryPanel } from 'src/features/versionHistory/reducer';
+import * as getBootstrapDataModule from 'src/utils/getBootstrapData';
 import type { ExplorePageState } from 'src/explore/types';
 import ExploreViewContainer from '.';
 
@@ -214,6 +221,11 @@ jest.mock('../ExploreChartHeader', () => ({
 jest.mock('../SaveModal', () => ({
   __esModule: true,
   default: () => <div data-test="save-modal" />,
+}));
+
+jest.mock('src/ai-studio/AIStudioScoped', () => ({
+  __esModule: true,
+  default: () => <div data-test="mock-ai-studio-scoped" />,
 }));
 
 jest.mock('lodash', () => {
@@ -2025,5 +2037,45 @@ test('document.title falls back to the app name on unmount, not the title presen
     expect(document.title).toBe('Superset');
   } finally {
     document.title = titleBeforeTest;
+  }
+});
+
+test('mounts Explore AIStudioScoped only when docked open and mutually excludes VersionHistoryPanel', async () => {
+  window.featureFlags = { AI_STUDIO_ENABLED: true };
+  const authSpy = jest
+    .spyOn(getBootstrapDataModule, 'isAuthenticatedUser')
+    .mockReturnValue(true);
+  resetAIStudioStateForTests({ mode: 'docked', open: false });
+  const store = createStore(reduxState, reducerIndex);
+  store.dispatch(openVersionHistoryPanel('chart'));
+  const { queryByTestId, unmount } = renderWithRouter({
+    initialState: reduxState,
+    store: store as Store,
+  });
+  try {
+    expect(queryByTestId('mock-ai-studio-scoped')).not.toBeInTheDocument();
+    expect(
+      (store.getState() as { versionHistory?: { isPanelOpen?: boolean } })
+        .versionHistory?.isPanelOpen,
+    ).toBe(true);
+
+    act(() => {
+      openAIStudioDocked();
+    });
+    expect(queryByTestId('mock-ai-studio-scoped')).toBeInTheDocument();
+    expect(
+      (store.getState() as { versionHistory?: { isPanelOpen?: boolean } })
+        .versionHistory?.isPanelOpen,
+    ).toBe(false);
+
+    act(() => {
+      openAIStudioFloating();
+    });
+    expect(queryByTestId('mock-ai-studio-scoped')).not.toBeInTheDocument();
+  } finally {
+    unmount();
+    authSpy.mockRestore();
+    resetAIStudioStateForTests({ mode: 'docked', open: false });
+    window.featureFlags = {};
   }
 });

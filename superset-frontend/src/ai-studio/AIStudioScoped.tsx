@@ -1,102 +1,216 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { css } from "@apache-superset/core/theme";
-import AIStudioRail from "./AIStudioRail";
-import CommandPalette from "./CommandPalette";
-import Toast from "./Toast";
-import { paletteCommands, type AIStudioSection } from "./index";
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+import { useState } from 'react';
+import { OutPortal } from 'react-reverse-portal';
+import { styled } from '@apache-superset/core/theme';
+import AIStudioContent from './AIStudioContent';
+import {
+  type AIStudioSection,
+  type AIStudioVariant,
+  PALETTE_COMMANDS,
+  useAIStudio,
+} from './AIStudioContext';
+import CommandPalette from './CommandPalette';
 
-const InlinePanel = lazy(
-  () => import(/* webpackChunkName: "AIStudio" */ "./AIStudioInlinePanel"),
-);
+const DASHBOARD_PANEL_WIDTH = 360;
+const EXPLORE_PANEL_WIDTH = 320;
 
-const DASHBOARD_PANEL_WIDTH = 420;
+const DockAside = styled('aside', {
+  shouldForwardProp: prop => !String(prop).startsWith('$'),
+})<{
+  $variant: AIStudioVariant;
+  $topOffset: number;
+  $viewportOffset: number;
+}>`
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid ${({ theme }) => theme.colorSplit};
+  background-color: ${({ theme }) => theme.colorBgContainer};
+  color: ${({ theme }) => theme.colorText};
+  font-family: ${({ theme }) => theme.fontFamily};
+  box-sizing: border-box;
+
+  ${({ $variant, $topOffset, $viewportOffset, theme }) => {
+    if ($variant === 'dashboard') {
+      return `
+        position: sticky;
+        top: ${Math.max(0, $topOffset)}px;
+        align-self: flex-start;
+        width: ${DASHBOARD_PANEL_WIDTH}px;
+        min-width: 320px;
+        max-width: 390px;
+        flex: 0 0 ${DASHBOARD_PANEL_WIDTH}px;
+        height: calc(100vh - ${$viewportOffset}px);
+        max-height: calc(100vh - ${$viewportOffset}px);
+        @media (max-width: 1199px) {
+          position: fixed;
+          top: ${Math.max(0, $viewportOffset)}px;
+          right: 0;
+          bottom: 0;
+          width: min(${DASHBOARD_PANEL_WIDTH}px, 100vw);
+          height: calc(100vh - ${Math.max(0, $viewportOffset)}px);
+          height: calc(100dvh - ${Math.max(0, $viewportOffset)}px);
+          max-height: calc(100vh - ${Math.max(0, $viewportOffset)}px);
+          max-height: calc(100dvh - ${Math.max(0, $viewportOffset)}px);
+          z-index: 98;
+          box-shadow: ${theme.boxShadowSecondary};
+        }
+      `;
+    }
+    if ($variant === 'explore') {
+      return `
+        width: ${EXPLORE_PANEL_WIDTH}px;
+        min-width: ${EXPLORE_PANEL_WIDTH}px;
+        max-width: ${EXPLORE_PANEL_WIDTH}px;
+        flex: 0 0 ${EXPLORE_PANEL_WIDTH}px;
+        height: 100%;
+        max-height: 100%;
+        @media (max-width: ${theme.screenXL ?? 1200}px) {
+          position: absolute;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          height: 100%;
+          max-height: 100%;
+          z-index: 20;
+          box-shadow: ${theme.boxShadow ?? theme.boxShadowSecondary};
+        }
+      `;
+    }
+    return `
+      width: 100%;
+      flex: 1 1 auto;
+      height: 100%;
+      max-height: 100%;
+    `;
+  }}
+`;
 
 type Props = {
-  variant: "dashboard" | "sqllab";
+  variant: AIStudioVariant;
+  topOffset?: number;
+  bottomOffset?: number;
+  defaultOpen?: boolean;
 };
 
-/** Rail + panel mounted directly inside a page's own layout (Dashboard,
- * SQL Lab), as real flex/Splitter siblings rather than a fixed overlay —
- * so the page's own content visibly resizes around it. Owns its own
- * open/section/palette/toast state, independent per mount (not shared
- * across pages). See ./index for the fixed-overlay fallback used
- * everywhere else. */
-export default function AIStudioScoped({ variant }: Props) {
-  const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<AIStudioSection>("chat");
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [toast, setToast] = useState<{ id: number; message: string }>();
+/**
+ * Superset-native docked AI Studio panel mounted inside Dashboard, Chart
+ * Explore, and SQL Lab. Renders ONLY when `mode === 'docked' && open` (or
+ * `defaultOpen` in standalone unit tests), eliminating the legacy duplicate
+ * 54px vertical rail and releasing 100% of host width when closed or floating.
+ */
+export default function AIStudioScoped({
+  variant,
+  topOffset = 0,
+  bottomOffset = 0,
+  defaultOpen = false,
+}: Props) {
+  const {
+    hasProvider,
+    isDockedOpen,
+    openDocked,
+    openFloating,
+    setOpen,
+    section,
+    setSection,
+    paletteOpen,
+    setPaletteOpen,
+    portalNode,
+    notify,
+    host,
+  } = useAIStudio();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPaletteOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  const [localClosed, setLocalClosed] = useState(false);
+  const [localSection, setLocalSection] = useState<AIStudioSection>('chat');
+  const [localPaletteOpen, setLocalPaletteOpen] = useState(false);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(undefined), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  const effectiveOpen = defaultOpen ? !localClosed : isDockedOpen;
+  if (!effectiveOpen) {
+    return null;
+  }
 
-  const navigate = (next: AIStudioSection) => {
-    setSection(next);
-    setOpen(true);
+  const viewportOffset = Math.max(0, bottomOffset || topOffset);
+
+  if (hasProvider && portalNode && !defaultOpen) {
+    return (
+      <DockAside
+        data-test="ai-studio-dock"
+        aria-label="AI Studio workspace"
+        $variant={variant}
+        $topOffset={topOffset}
+        $viewportOffset={viewportOffset}
+      >
+        <OutPortal node={portalNode} />
+      </DockAside>
+    );
+  }
+
+  const activeSection = defaultOpen ? localSection : section;
+  const handleSectionChange = defaultOpen ? setLocalSection : setSection;
+  const activePaletteOpen = defaultOpen ? localPaletteOpen : paletteOpen;
+  const handlePaletteOpen = defaultOpen ? setLocalPaletteOpen : setPaletteOpen;
+  const handleClose = () => {
+    if (defaultOpen) {
+      setLocalClosed(true);
+    } else {
+      setOpen(false);
+    }
   };
-  const notify = (message: string) => setToast({ id: Date.now(), message });
 
   return (
     <>
       <CommandPalette
-        open={paletteOpen}
-        commands={paletteCommands}
-        onClose={() => setPaletteOpen(false)}
-        onSelect={navigate}
+        open={activePaletteOpen}
+        commands={PALETTE_COMMANDS}
+        onClose={() => handlePaletteOpen(false)}
+        onSelect={next => {
+          handleSectionChange(next);
+        }}
       />
-      {toast && <Toast key={toast.id} message={toast.message} />}
-      <div
-        css={css`
-          display: flex;
-          flex-direction: row;
-          height: 100%;
-          flex: ${variant === "sqllab" ? "1" : "0 0 auto"};
-        `}
+      <DockAside
+        data-test="ai-studio-dock"
+        aria-label="AI Studio workspace"
+        $variant={variant}
+        $topOffset={topOffset}
+        $viewportOffset={viewportOffset}
       >
-        <div
-          aria-label="AI Studio navigation"
-          css={css`
-            display: flex;
-            flex: 0 0 64px;
-            flex-direction: column;
-            align-items: center;
-            gap: 7px;
-            height: 100%;
-            padding: 10px 8px;
-            border-left: 1px solid rgba(255, 255, 255, 0.08);
-            background: rgba(9, 18, 32, 0.96);
-          `}
-        >
-          <AIStudioRail open={open} section={section} onNavigate={navigate} />
-        </div>
-        {open && (
-          <Suspense fallback={null}>
-            <InlinePanel
-              section={section}
-              onSectionChange={setSection}
-              onClose={() => setOpen(false)}
-              onOpenPalette={() => setPaletteOpen(true)}
-              onNotify={notify}
-              width={variant === "dashboard" ? DASHBOARD_PANEL_WIDTH : undefined}
-              variant={variant}
-            />
-          </Suspense>
-        )}
-      </div>
+        <AIStudioContent
+          section={activeSection}
+          onSectionChange={handleSectionChange}
+          onClose={handleClose}
+          onModeChange={nextMode => {
+            if (nextMode === 'floating') {
+              openFloating();
+            } else {
+              openDocked();
+            }
+          }}
+          onOpenPalette={() => handlePaletteOpen(true)}
+          onNotify={notify}
+          variant={variant}
+          mode="docked"
+          host={host}
+        />
+      </DockAside>
     </>
   );
 }

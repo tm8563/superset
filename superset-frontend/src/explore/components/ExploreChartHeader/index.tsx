@@ -28,6 +28,8 @@ import {
 } from '@superset-ui/core/components';
 import { AlteredSliceTag } from 'src/components';
 import {
+  FeatureFlag,
+  isFeatureEnabled,
   QueryFormData,
   JsonObject,
   SupersetClient,
@@ -59,6 +61,8 @@ import { ReportObject } from 'src/features/reports/types';
 import { User, isUserWithPermissionsAndRoles } from 'src/types/bootstrapTypes';
 import { canOverwriteSlice } from 'src/explore/exploreUtils/canOverwriteSlice';
 import { selectIsChartVersionPreviewActive } from 'src/features/versionHistory/reducer';
+import { useAIStudio } from 'src/ai-studio';
+import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
 import { useExploreAdditionalActionsMenu } from '../useExploreAdditionalActionsMenu';
 import { useExploreMetadataBar } from './useExploreMetadataBar';
 
@@ -142,6 +146,12 @@ const ExploreChartHeader: FC<ExploreChartHeaderProps> = ({
   >(state => state.explore?.can_add ?? false);
   const dispatch = useDispatch();
   const isVersionPreviewActive = useSelector(selectIsChartVersionPreviewActive);
+  const {
+    isDockedOpen: isAiStudioDockedOpen,
+    toggleDocked: toggleAiStudioDocked,
+  } = useAIStudio();
+  const showAiStudioToggle =
+    isAuthenticatedUser() && isFeatureEnabled(FeatureFlag.AiStudio);
   const { latestQueryFormData, sliceFormData } = chart;
   const [isPropertiesModalOpen, setIsPropertiesModalOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -173,7 +183,7 @@ const ExploreChartHeader: FC<ExploreChartHeaderProps> = ({
         const dashboardMetadata = JSON.parse(result.json_metadata);
         // ensure consistency with the dashboard
         applyColors(dashboardMetadata);
-      } catch (error) {
+      } catch {
         logging.info(t('Unable to retrieve dashboard colors'));
       }
     }
@@ -381,27 +391,55 @@ const ExploreChartHeader: FC<ExploreChartHeaderProps> = ({
 
   const rightPanelAdditionalItems = useMemo(
     () => (
-      <Tooltip
-        title={
-          saveDisabled ? t('Add required control values to save chart') : null
-        }
+      <div
+        css={css`
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        `}
       >
-        {/* needed to wrap button in a div - antd tooltip doesn't work with disabled button */}
-        <div>
+        {showAiStudioToggle && (
           <Button
             buttonStyle="secondary"
-            onClick={showModal}
-            disabled={saveDisabled || isVersionPreviewActive}
-            data-test="query-save-button"
-            css={saveButtonStyles}
-            icon={<Icons.SaveOutlined />}
+            buttonSize="small"
+            onClick={toggleAiStudioDocked}
+            data-test="ai-studio-host-toggle"
+            aria-label={t('AI Studio')}
+            aria-expanded={isAiStudioDockedOpen}
           >
-            {t('Save')}
+            <Icons.ThunderboltOutlined iconSize="m" />
+            {t('AI Studio')}
           </Button>
-        </div>
-      </Tooltip>
+        )}
+        <Tooltip
+          title={
+            saveDisabled ? t('Add required control values to save chart') : null
+          }
+        >
+          {/* needed to wrap button in a div - antd tooltip doesn't work with disabled button */}
+          <div>
+            <Button
+              buttonStyle="secondary"
+              onClick={showModal}
+              disabled={saveDisabled || isVersionPreviewActive}
+              data-test="query-save-button"
+              css={saveButtonStyles}
+              icon={<Icons.SaveOutlined />}
+            >
+              {t('Save')}
+            </Button>
+          </div>
+        </Tooltip>
+      </div>
     ),
-    [isVersionPreviewActive, saveDisabled, showModal],
+    [
+      isAiStudioDockedOpen,
+      isVersionPreviewActive,
+      saveDisabled,
+      showAiStudioToggle,
+      showModal,
+      toggleAiStudioDocked,
+    ],
   );
 
   const menuDropdownProps = useMemo(

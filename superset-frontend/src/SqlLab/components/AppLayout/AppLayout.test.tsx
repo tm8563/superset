@@ -17,12 +17,17 @@
  * under the License.
  */
 import React from 'react';
-import { render, userEvent, waitFor } from 'spec/helpers/testing-library';
+import { act, render, userEvent, waitFor } from 'spec/helpers/testing-library';
 import { initialState } from 'src/SqlLab/fixtures';
 import useStoredSidebarWidth from 'src/components/ResizableSidebar/useStoredSidebarWidth';
 import { ViewLocations } from 'src/SqlLab/contributions';
 import * as sqlLabActions from 'src/SqlLab/actions/sqlLab';
 import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
+import {
+  openAIStudioDocked,
+  openAIStudioFloating,
+  resetAIStudioStateForTests,
+} from 'src/ai-studio';
 import {
   registerTestView,
   cleanupExtensions,
@@ -79,6 +84,8 @@ const defaultProps = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  window.localStorage.clear();
+  resetAIStudioStateForTests({ mode: 'docked', open: false });
   (useStoredSidebarWidth as jest.Mock).mockReturnValue([250, jest.fn()]);
   // AI Studio stays off unless a test opts in below — matches the real
   // default (window.featureFlags is {} in this test env) so every existing
@@ -192,19 +199,34 @@ test('renders right sidebar when view is contributed at rightSidebar location', 
   expect(getAllByTestId('mock-panel')).toHaveLength(3);
 });
 
-test('wraps in an additional Splitter panel for AI Studio when authenticated and enabled', () => {
+test('omits the outer AI Studio Splitter panel when closed or floating, and mounts it only when docked open', async () => {
   window.featureFlags = { AI_STUDIO_ENABLED: true };
   (isAuthenticatedUser as jest.Mock).mockReturnValue(true);
-  const { getByTestId, getAllByTestId } = render(
+  const { queryByTestId, getByTestId, getAllByTestId } = render(
     <AppLayout {...defaultProps} />,
     { useRedux: true, initialState },
   );
-  // Baseline (flag off) is 2 mock-panels (left + body); the outer AI Studio
-  // Splitter contributes 2 more of its own (one wrapping everything else,
-  // one for the AI Studio panel itself) — see the "conditional, not
-  // unconditional" note in AppLayout's outer Splitter wrap.
+  // Closed by default: only the inner 2 panels (left + body) render so SQL Lab reclaims full width.
+  expect(getAllByTestId('mock-panel')).toHaveLength(2);
+  expect(queryByTestId('mock-ai-studio-scoped')).not.toBeInTheDocument();
+
+  // Clicking the SQL Lab AI Studio host toggle opens docked mode and mounts the outer Splitter.
+  await userEvent.click(getByTestId('ai-studio-host-toggle'));
   expect(getAllByTestId('mock-panel')).toHaveLength(4);
   expect(getByTestId('mock-ai-studio-scoped')).toBeInTheDocument();
+
+  // Switching to floating mode collapses the outer Splitter back to 2 inner panels.
+  act(() => {
+    openAIStudioFloating();
+  });
+  await waitFor(() => expect(getAllByTestId('mock-panel')).toHaveLength(2));
+  expect(queryByTestId('mock-ai-studio-scoped')).not.toBeInTheDocument();
+
+  // Re-docking restores the outer Splitter.
+  act(() => {
+    openAIStudioDocked();
+  });
+  await waitFor(() => expect(getAllByTestId('mock-panel')).toHaveLength(4));
 });
 
 test('does not add the AI Studio Splitter when not authenticated', () => {

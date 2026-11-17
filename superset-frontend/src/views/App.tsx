@@ -53,7 +53,7 @@ import { FeatureFlag, isFeatureEnabled } from '@superset-ui/core';
 import { isUser } from 'src/types/bootstrapTypes';
 import ExtensionsStartup from 'src/extensions/ExtensionsStartup';
 import { ChatFloatingHost, ChatPanelHost, useChat } from 'src/core/chat';
-import AIStudio from 'src/ai-studio';
+import AIStudio, { AIStudioProvider } from 'src/ai-studio';
 import useStoredSidebarWidth from 'src/components/ResizableSidebar/useStoredSidebarWidth';
 import { RootContextProviders } from './RootContextProviders';
 import { ScrollToTop } from './ScrollToTop';
@@ -298,11 +298,13 @@ const App = () => {
       <ScrollToTop />
       <LocationPathnameLogger />
       <RootContextProviders>
-        <InPortal node={layoutPortalNode}>
-          <RouteSwitch />
-        </InPortal>
-        <AppContent layoutPortalNode={layoutPortalNode} />
-        <ToastContainer />
+        <AIStudioProvider>
+          <InPortal node={layoutPortalNode}>
+            <RouteSwitch />
+          </InPortal>
+          <AppContent layoutPortalNode={layoutPortalNode} />
+          <ToastContainer />
+        </AIStudioProvider>
       </RootContextProviders>
     </Router>
   );

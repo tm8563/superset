@@ -1,148 +1,45 @@
-import { css } from "@apache-superset/core/theme";
-import { useEffect, useState } from "react";
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+import { css, useTheme } from '@apache-superset/core/theme';
+import { useEffect, useState } from 'react';
 import {
   type AdminProvider,
   type AdminProviderInput,
+  type ApiFormat,
   createAdminProvider,
   deleteAdminProvider,
+  discoverAdminProviderModels,
   errorMessage,
   getAdminProviders,
+  testAdminProvider,
   updateAdminProvider,
-} from "./api";
+} from './api';
+import { createStudioStyles, getStudioPalette } from './themeTokens';
 
 const EXTRA_CAPABILITIES = [
-  { id: "vision", label: "Vision" },
-  { id: "code", label: "Code" },
-  { id: "search", label: "Search" },
-  { id: "structured_output", label: "Structured output" },
+  { id: 'vision', label: 'Vision' },
+  { id: 'code', label: 'Code' },
+  { id: 'search', label: 'Search' },
+  { id: 'structured_output', label: 'Structured output' },
 ] as const;
 
-const EFFORT_TIERS = ["low", "medium", "high", "max"] as const;
-
-const panelCss = css`
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 13px;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.035),
-    rgba(255, 255, 255, 0.018)
-  );
-`;
-
-const primaryButtonCss = css`
-  height: 30px;
-  border: 1px solid #639cf2;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #4f8df0, #356fd0);
-  color: #fff;
-  cursor: pointer;
-  font-size: 10px;
-  padding: 0 12px;
-  transition:
-    filter 120ms ease,
-    transform 120ms ease;
-
-  &:hover:not(:disabled) {
-    filter: brightness(1.08);
-  }
-  &:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-  &:focus-visible {
-    outline: 2px solid #6ea8ff;
-    outline-offset: 2px;
-  }
-`;
-
-const secondaryButtonCss = css`
-  height: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #d6e2f2;
-  cursor: pointer;
-  font-size: 9px;
-  padding: 0 9px;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease;
-
-  &:hover {
-    border-color: rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.08);
-  }
-  &:focus-visible {
-    outline: 2px solid #6ea8ff;
-    outline-offset: 2px;
-  }
-`;
-
-const dangerButtonCss = css`
-  height: 28px;
-  border: 1px solid rgba(255, 113, 136, 0.25);
-  border-radius: 7px;
-  background: rgba(255, 113, 136, 0.06);
-  color: #ff9dad;
-  cursor: pointer;
-  font-size: 9px;
-  padding: 0 9px;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease;
-
-  &:hover {
-    border-color: rgba(255, 113, 136, 0.45);
-    background: rgba(255, 113, 136, 0.14);
-  }
-  &:focus-visible {
-    outline: 2px solid #ff9dad;
-    outline-offset: 2px;
-  }
-`;
-
-const fieldCss = css`
-  width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.03);
-  color: #eef4ff;
-  font: inherit;
-  font-size: 11px;
-  outline: none;
-  padding: 8px 10px;
-
-  &:focus {
-    border-color: rgba(110, 168, 255, 0.4);
-  }
-`;
-
-const labelCss = css`
-  display: block;
-  margin-bottom: 4px;
-  color: #9db0c9;
-  font-size: 9px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-`;
-
-function toggleChipCss(active: boolean) {
-  return css`
-    border: 1px solid
-      ${active ? "rgba(110, 168, 255, 0.45)" : "rgba(255, 255, 255, 0.08)"};
-    border-radius: 999px;
-    background: ${active
-      ? "rgba(110, 168, 255, 0.16)"
-      : "rgba(255, 255, 255, 0.025)"};
-    color: ${active ? "#dceaff" : "#9db0c9"};
-    cursor: pointer;
-    font-size: 9px;
-    padding: 5px 9px;
-  `;
-}
+const EFFORT_TIERS = ['low', 'medium', 'high', 'max'] as const;
 
 function Switch({
   checked,
@@ -155,6 +52,7 @@ function Switch({
   disabled?: boolean;
   label: string;
 }) {
+  const p = getStudioPalette(useTheme());
   return (
     <button
       type="button"
@@ -168,26 +66,32 @@ function Switch({
         height: 19px;
         flex: 0 0 auto;
         padding: 2px;
-        border: none;
+        border: 1px solid ${checked ? p.primary : p.borderControl};
         border-radius: 999px;
-        background: ${checked ? "#427bd6" : "#24354e"};
+        background: ${checked ? p.primary : p.surfaceSubtle};
         cursor: pointer;
 
         &:disabled {
           cursor: not-allowed;
-          opacity: 0.6;
+          opacity: 0.55;
+        }
+        &:focus-visible {
+          outline: 2px solid ${p.primary};
+          outline-offset: 2px;
         }
       `}
     >
       <i
         css={css`
           display: block;
-          width: 15px;
-          height: 15px;
+          width: 13px;
+          height: 13px;
           border-radius: 50%;
-          background: #fff;
-          transform: translateX(${checked ? "15px" : "0"});
-          transition: transform 0.12s ease;
+          background: ${checked ? p.textLightSolid : p.textSecondary};
+          transform: translateX(${checked ? '15px' : '0'});
+          @media (prefers-reduced-motion: no-preference) {
+            transition: transform 0.12s ease;
+          }
         `}
       />
     </button>
@@ -196,6 +100,7 @@ function Switch({
 
 type FormState = {
   label: string;
+  apiFormat: ApiFormat;
   baseUrl: string;
   apiKey: string;
   defaultModel: string;
@@ -206,28 +111,68 @@ type FormState = {
   enabled: boolean;
 };
 
+const API_FORMAT_OPTIONS: Array<{
+  value: ApiFormat;
+  label: string;
+  hint: string;
+  baseUrl: string;
+  modelPlaceholder: string;
+}> = [
+  {
+    value: 'openai',
+    label: 'OpenAI-compatible',
+    hint: 'OpenAI, Ollama, OpenRouter, Groq, Mistral, DeepSeek, vLLM, LM Studio',
+    baseUrl: 'https://api.openai.com/v1',
+    modelPlaceholder: 'gpt-4.1-mini',
+  },
+  {
+    value: 'anthropic',
+    label: 'Anthropic (Claude)',
+    hint: 'Claude models through the Messages API',
+    baseUrl: 'https://api.anthropic.com/v1',
+    modelPlaceholder: 'claude-sonnet-4-5',
+  },
+  {
+    value: 'gemini',
+    label: 'Google Gemini',
+    hint: 'Gemini models through generateContent',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    modelPlaceholder: 'gemini-2.5-flash',
+  },
+  {
+    value: 'azure',
+    label: 'Azure OpenAI',
+    hint: 'Azure OpenAI deployment URL (?api-version=...) using api-key header',
+    baseUrl:
+      'https://YOUR-RESOURCE.openai.azure.com/openai/deployments/YOUR-DEPLOYMENT?api-version=2024-10-21',
+    modelPlaceholder: 'gpt-4o',
+  },
+];
+
 const emptyForm: FormState = {
-  label: "",
-  baseUrl: "https://api.openai.com/v1",
-  apiKey: "",
-  defaultModel: "",
-  modelsText: "",
+  label: '',
+  apiFormat: 'openai',
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: '',
+  defaultModel: '',
+  modelsText: '',
   capabilities: [],
   effortLevels: [],
-  effortParam: "",
+  effortParam: '',
   enabled: true,
 };
 
 function formFromProvider(provider: AdminProvider): FormState {
   return {
     label: provider.label,
+    apiFormat: provider.api_format ?? 'openai',
     baseUrl: provider.base_url,
-    apiKey: "",
-    defaultModel: provider.default_model ?? "",
-    modelsText: provider.models.join(", "),
-    capabilities: provider.capabilities.filter((item) => item !== "chat"),
+    apiKey: '',
+    defaultModel: provider.default_model ?? '',
+    modelsText: provider.models.join(', '),
+    capabilities: provider.capabilities.filter(item => item !== 'chat'),
     effortLevels: provider.effort_levels ?? [],
-    effortParam: provider.effort_param ?? "",
+    effortParam: provider.effort_param ?? '',
     enabled: provider.enabled,
   };
 }
@@ -235,14 +180,15 @@ function formFromProvider(provider: AdminProvider): FormState {
 function toPayload(form: FormState): AdminProviderInput {
   return {
     label: form.label.trim(),
+    api_format: form.apiFormat,
     base_url: form.baseUrl.trim(),
     api_key: form.apiKey.trim() || undefined,
     default_model: form.defaultModel.trim() || undefined,
     models: form.modelsText
       .split(/[,\n]/)
-      .map((item) => item.trim())
+      .map(item => item.trim())
       .filter(Boolean),
-    capabilities: ["chat", ...form.capabilities],
+    capabilities: ['chat', ...form.capabilities],
     effort_levels: form.effortLevels,
     effort_param: form.effortLevels.length
       ? form.effortParam.trim() || undefined
@@ -256,23 +202,33 @@ export default function ProviderAdmin({
 }: {
   onChanged: () => void;
 }) {
+  const theme = useTheme();
+  const s = createStudioStyles(theme);
+  const p = s.palette;
+
   const [providers, setProviders] = useState<AdminProvider[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [error, setError] = useState('');
+  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
+  const [probeNotice, setProbeNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const load = () =>
     getAdminProviders()
-      .then((rows) => {
+      .then(rows => {
         setProviders(rows);
         setLoading(false);
       })
-      .catch(async (reason) => {
-        setError(await errorMessage(reason, "Could not load providers."));
+      .catch(async reason => {
+        setError(await errorMessage(reason, 'Could not load providers.'));
         setLoading(false);
       });
 
@@ -283,29 +239,103 @@ export default function ProviderAdmin({
 
   const startCreate = () => {
     setForm(emptyForm);
-    setEditingId("new");
-    setError("");
+    setEditingId('new');
+    setError('');
+    setProbeNotice(null);
   };
   const startEdit = (provider: AdminProvider) => {
     setForm(formFromProvider(provider));
     setEditingId(provider.id);
-    setError("");
+    setError('');
+    setProbeNotice(null);
   };
   const cancelEdit = () => {
     setEditingId(null);
     setForm(emptyForm);
+    setProbeNotice(null);
+  };
+
+  const runTest = async () => {
+    if (!form.baseUrl.trim()) {
+      setError('Base URL is required before testing.');
+      return;
+    }
+    setTesting(true);
+    setError('');
+    setProbeNotice(null);
+    try {
+      const payload = toPayload(form);
+      const res = await testAdminProvider({
+        ...payload,
+        provider_id: editingId && editingId !== 'new' ? editingId : undefined,
+      });
+      setProbeNotice({
+        ok: true,
+        text: `Connected (${res.model}) in ${res.latency_ms}ms · "${res.reply}"`,
+      });
+    } catch (reason) {
+      setProbeNotice({
+        ok: false,
+        text: await errorMessage(reason, 'Connection test failed.'),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const loadModels = async () => {
+    if (!form.baseUrl.trim()) {
+      setError('Base URL is required before loading models.');
+      return;
+    }
+    setDiscovering(true);
+    setError('');
+    setProbeNotice(null);
+    try {
+      const payload = toPayload(form);
+      const res = await discoverAdminProviderModels({
+        ...payload,
+        provider_id: editingId && editingId !== 'new' ? editingId : undefined,
+      });
+      if (!res.models.length) {
+        setProbeNotice({
+          ok: false,
+          text: 'No models returned by the endpoint. Enter model names manually.',
+        });
+      } else {
+        setForm(current => ({
+          ...current,
+          modelsText: res.models.join(', '),
+          defaultModel: current.defaultModel.trim() || res.models[0],
+        }));
+        setProbeNotice({
+          ok: true,
+          text: `Loaded ${res.models.length} model${res.models.length === 1 ? '' : 's'}.`,
+        });
+      }
+    } catch (reason) {
+      setProbeNotice({
+        ok: false,
+        text: await errorMessage(
+          reason,
+          'Could not list models from this endpoint.',
+        ),
+      });
+    } finally {
+      setDiscovering(false);
+    }
   };
 
   const submit = async () => {
     if (!form.label.trim() || !form.baseUrl.trim()) {
-      setError("Label and base URL are required.");
+      setError('Label and base URL are required.');
       return;
     }
     setSaving(true);
-    setError("");
+    setError('');
     try {
       const payload = toPayload(form);
-      if (editingId === "new") {
+      if (editingId === 'new') {
         await createAdminProvider(payload);
       } else if (editingId) {
         await updateAdminProvider(editingId, payload);
@@ -314,7 +344,7 @@ export default function ProviderAdmin({
       onChanged();
       cancelEdit();
     } catch (reason) {
-      setError(await errorMessage(reason, "Could not save this provider."));
+      setError(await errorMessage(reason, 'Could not save this provider.'));
     } finally {
       setSaving(false);
     }
@@ -327,7 +357,7 @@ export default function ProviderAdmin({
       await load();
       onChanged();
     } catch (reason) {
-      setError(await errorMessage(reason, "Could not update this provider."));
+      setError(await errorMessage(reason, 'Could not update this provider.'));
     } finally {
       setBusyId(null);
     }
@@ -341,11 +371,22 @@ export default function ProviderAdmin({
       await load();
       onChanged();
     } catch (reason) {
-      setError(await errorMessage(reason, "Could not remove this provider."));
+      setError(await errorMessage(reason, 'Could not remove this provider.'));
     } finally {
       setBusyId(null);
     }
   };
+
+  const toggleChipCss = (active: boolean) => css`
+    border: 1px solid ${active ? p.borderActive : p.borderControl};
+    border-radius: 999px;
+    background: ${active ? p.surfaceActive : p.surfaceSubtle};
+    color: ${active ? p.primaryText : p.textSecondary};
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: ${active ? 600 : 400};
+    padding: 4px 10px;
+  `;
 
   return (
     <div
@@ -363,14 +404,15 @@ export default function ProviderAdmin({
       >
         <strong
           css={css`
-            color: #eaf3ff;
-            font-size: 11px;
+            color: ${p.text};
+            font-size: 12px;
+            font-weight: 600;
           `}
         >
           Manage providers
         </strong>
         {editingId === null && (
-          <button type="button" css={primaryButtonCss} onClick={startCreate}>
+          <button type="button" css={s.primaryButtonCss} onClick={startCreate}>
             + Add provider
           </button>
         )}
@@ -381,11 +423,11 @@ export default function ProviderAdmin({
           css={css`
             margin-bottom: 8px;
             padding: 8px 10px;
-            border: 1px solid rgba(255, 113, 136, 0.25);
-            border-radius: 9px;
-            background: rgba(255, 113, 136, 0.06);
-            color: #ff9dad;
-            font-size: 10px;
+            border: 1px solid ${p.errorBorder};
+            border-radius: ${theme.borderRadius ?? 6}px;
+            background: ${p.errorBg};
+            color: ${p.error};
+            font-size: 12px;
           `}
         >
           {error}
@@ -395,10 +437,10 @@ export default function ProviderAdmin({
       {!loading && providers.length === 0 && editingId === null && (
         <div
           css={css`
-            ${panelCss};
+            ${s.panelCss};
             padding: 14px;
-            color: #8fa2bd;
-            font-size: 10.5px;
+            color: ${p.textSecondary};
+            font-size: 12px;
             text-align: center;
           `}
         >
@@ -409,20 +451,18 @@ export default function ProviderAdmin({
       {providers.length > 0 && (
         <div
           css={css`
-            ${panelCss};
-            overflow: hidden;
+            ${s.panelCss}; overflow: hidden;
           `}
         >
-          {providers.map((item) => (
+          {providers.map(item => (
             <div
               key={item.id}
               css={css`
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                padding: 10px 11px;
-                border-top: 1px solid rgba(255, 255, 255, 0.05);
-
+                padding: 10px 12px;
+                border-top: 1px solid ${p.border};
                 &:first-of-type {
                   border-top: none;
                 }
@@ -436,8 +476,8 @@ export default function ProviderAdmin({
               >
                 <div
                   css={css`
-                    color: #dceaff;
-                    font-size: 11px;
+                    color: ${p.text};
+                    font-size: 12px;
                     font-weight: 600;
                   `}
                 >
@@ -448,29 +488,30 @@ export default function ProviderAdmin({
                     display: block;
                     margin-top: 2px;
                     overflow: hidden;
-                    color: #8194ad;
-                    font-size: 9px;
+                    color: ${p.textSecondary};
+                    font-size: 12px;
                     text-overflow: ellipsis;
                     white-space: nowrap;
                   `}
                 >
+                  {(item.api_format ?? 'openai').toUpperCase()} ·{' '}
                   {item.base_url} · {item.models.length || 0} model
-                  {item.models.length === 1 ? "" : "s"} ·{" "}
-                  {item.has_api_key ? "key set" : "no key"}
+                  {item.models.length === 1 ? '' : 's'} ·{' '}
+                  {item.has_api_key ? 'key set' : 'no key'}
                 </small>
               </div>
               <Switch
                 checked={item.enabled}
                 disabled={busyId === item.id}
                 onChange={() => toggleEnabled(item)}
-                label={`${item.enabled ? "Disable" : "Enable"} ${item.label}`}
+                label={`${item.enabled ? 'Disable' : 'Enable'} ${item.label}`}
               />
               {confirmDeleteId === item.id ? (
                 <>
                   <span
                     css={css`
-                      color: #ff9dad;
-                      font-size: 9px;
+                      color: ${p.error};
+                      font-size: 12px;
                       white-space: nowrap;
                     `}
                   >
@@ -478,7 +519,7 @@ export default function ProviderAdmin({
                   </span>
                   <button
                     type="button"
-                    css={dangerButtonCss}
+                    css={s.dangerButtonCss}
                     onClick={() => remove(item)}
                     disabled={busyId === item.id}
                   >
@@ -486,7 +527,7 @@ export default function ProviderAdmin({
                   </button>
                   <button
                     type="button"
-                    css={secondaryButtonCss}
+                    css={s.secondaryButtonCss}
                     onClick={() => setConfirmDeleteId(null)}
                     disabled={busyId === item.id}
                   >
@@ -497,7 +538,7 @@ export default function ProviderAdmin({
                 <>
                   <button
                     type="button"
-                    css={secondaryButtonCss}
+                    css={s.secondaryButtonCss}
                     onClick={() => startEdit(item)}
                     disabled={busyId === item.id}
                   >
@@ -505,7 +546,7 @@ export default function ProviderAdmin({
                   </button>
                   <button
                     type="button"
-                    css={dangerButtonCss}
+                    css={s.dangerButtonCss}
                     onClick={() => setConfirmDeleteId(item.id)}
                     disabled={busyId === item.id}
                   >
@@ -521,8 +562,7 @@ export default function ProviderAdmin({
       {editingId !== null && (
         <div
           css={css`
-            ${panelCss};
-            margin-top: 10px;
+            ${s.panelCss}; margin-top: 10px;
             padding: 12px;
           `}
         >
@@ -530,11 +570,12 @@ export default function ProviderAdmin({
             css={css`
               display: block;
               margin-bottom: 10px;
-              color: #eaf3ff;
-              font-size: 10.5px;
+              color: ${p.text};
+              font-size: 12px;
+              font-weight: 600;
             `}
           >
-            {editingId === "new" ? "Add provider" : "Edit provider"}
+            {editingId === 'new' ? 'Add provider' : 'Edit provider'}
           </strong>
 
           <div
@@ -546,32 +587,52 @@ export default function ProviderAdmin({
             `}
           >
             <div>
-              <label css={labelCss} htmlFor="ai-provider-label">
+              <label css={s.labelCss} htmlFor="ai-provider-label">
                 Label
               </label>
               <input
                 id="ai-provider-label"
-                css={fieldCss}
+                css={s.fieldCss}
                 value={form.label}
-                onChange={(event) =>
+                onChange={event =>
                   setForm({ ...form, label: event.target.value })
                 }
                 placeholder="OpenAI"
               />
             </div>
             <div>
-              <label css={labelCss} htmlFor="ai-provider-base-url">
-                Base URL
+              <label css={s.labelCss} htmlFor="ai-provider-api-format">
+                Provider type
               </label>
-              <input
-                id="ai-provider-base-url"
-                css={fieldCss}
-                value={form.baseUrl}
-                onChange={(event) =>
-                  setForm({ ...form, baseUrl: event.target.value })
-                }
-                placeholder="https://api.openai.com/v1"
-              />
+              <select
+                id="ai-provider-api-format"
+                css={s.fieldCss}
+                value={form.apiFormat}
+                onChange={event => {
+                  const next = event.target.value as ApiFormat;
+                  const previous = API_FORMAT_OPTIONS.find(
+                    option => option.value === form.apiFormat,
+                  );
+                  const chosen = API_FORMAT_OPTIONS.find(
+                    option => option.value === next,
+                  );
+                  const keepUrl =
+                    !chosen ||
+                    !previous ||
+                    form.baseUrl.trim() !== previous.baseUrl;
+                  setForm({
+                    ...form,
+                    apiFormat: next,
+                    baseUrl: keepUrl ? form.baseUrl : chosen.baseUrl,
+                  });
+                }}
+              >
+                {API_FORMAT_OPTIONS.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -580,20 +641,90 @@ export default function ProviderAdmin({
               margin-bottom: 8px;
             `}
           >
-            <label css={labelCss} htmlFor="ai-provider-api-key">
+            <div
+              css={css`
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 4px;
+              `}
+            >
+              <label
+                css={css`
+                  ${s.labelCss}; margin-bottom: 0;
+                `}
+                htmlFor="ai-provider-base-url"
+              >
+                Base URL
+              </label>
+              {form.apiFormat === 'openai' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      label: form.label.trim() || 'Ollama (local)',
+                      baseUrl: 'http://172.18.0.1:11434/v1',
+                    })
+                  }
+                  css={css`
+                    border: 0;
+                    background: transparent;
+                    color: ${p.primaryText};
+                    cursor: pointer;
+                    font-size: 12px;
+                    padding: 0;
+                  `}
+                >
+                  Use local Ollama
+                </button>
+              )}
+            </div>
+            <input
+              id="ai-provider-base-url"
+              css={s.fieldCss}
+              value={form.baseUrl}
+              onChange={event =>
+                setForm({ ...form, baseUrl: event.target.value })
+              }
+              placeholder="https://api.openai.com/v1"
+            />
+            <div
+              css={css`
+                margin-top: 4px;
+                color: ${p.textSecondary};
+                font-size: 12px;
+              `}
+            >
+              {
+                API_FORMAT_OPTIONS.find(
+                  option => option.value === form.apiFormat,
+                )?.hint
+              }
+            </div>
+          </div>
+
+          <div
+            css={css`
+              margin-bottom: 8px;
+            `}
+          >
+            <label css={s.labelCss} htmlFor="ai-provider-api-key">
               API key
             </label>
             <input
               id="ai-provider-api-key"
               type="password"
               autoComplete="new-password"
-              css={fieldCss}
+              css={s.fieldCss}
               value={form.apiKey}
-              onChange={(event) =>
+              onChange={event =>
                 setForm({ ...form, apiKey: event.target.value })
               }
               placeholder={
-                editingId !== "new" ? "Leave blank to keep the current key" : "sk-…"
+                editingId !== 'new'
+                  ? 'Leave blank to keep the current key'
+                  : 'sk-…'
               }
             />
           </div>
@@ -607,28 +738,67 @@ export default function ProviderAdmin({
             `}
           >
             <div>
-              <label css={labelCss} htmlFor="ai-provider-default-model">
+              <label css={s.labelCss} htmlFor="ai-provider-default-model">
                 Default model
               </label>
               <input
                 id="ai-provider-default-model"
-                css={fieldCss}
+                css={s.fieldCss}
                 value={form.defaultModel}
-                onChange={(event) =>
+                onChange={event =>
                   setForm({ ...form, defaultModel: event.target.value })
                 }
-                placeholder="gpt-4.1-mini"
+                placeholder={
+                  API_FORMAT_OPTIONS.find(
+                    option => option.value === form.apiFormat,
+                  )?.modelPlaceholder ?? 'gpt-4.1-mini'
+                }
               />
             </div>
             <div>
-              <label css={labelCss} htmlFor="ai-provider-models">
-                Models (comma-separated)
-              </label>
+              <div
+                css={css`
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  margin-bottom: 4px;
+                `}
+              >
+                <label
+                  css={css`
+                    ${s.labelCss}; margin-bottom: 0;
+                  `}
+                  htmlFor="ai-provider-models"
+                >
+                  Models (comma-separated)
+                </label>
+                {form.apiFormat !== 'azure' && (
+                  <button
+                    type="button"
+                    disabled={discovering || saving}
+                    onClick={loadModels}
+                    css={css`
+                      border: 0;
+                      background: transparent;
+                      color: ${p.primaryText};
+                      cursor: pointer;
+                      font-size: 12px;
+                      padding: 0;
+                      &:disabled {
+                        opacity: 0.5;
+                        cursor: not-allowed;
+                      }
+                    `}
+                  >
+                    {discovering ? 'Loading…' : 'Load models'}
+                  </button>
+                )}
+              </div>
               <input
                 id="ai-provider-models"
-                css={fieldCss}
+                css={s.fieldCss}
                 value={form.modelsText}
-                onChange={(event) =>
+                onChange={event =>
                   setForm({ ...form, modelsText: event.target.value })
                 }
                 placeholder="gpt-4.1-mini, gpt-4.1"
@@ -641,7 +811,7 @@ export default function ProviderAdmin({
               margin-bottom: 8px;
             `}
           >
-            <span css={labelCss}>Capabilities</span>
+            <span css={s.labelCss}>Capabilities</span>
             <div
               css={css`
                 display: flex;
@@ -649,7 +819,7 @@ export default function ProviderAdmin({
                 gap: 6px;
               `}
             >
-              {EXTRA_CAPABILITIES.map((item) => {
+              {EXTRA_CAPABILITIES.map(item => {
                 const active = form.capabilities.includes(item.id);
                 return (
                   <button
@@ -660,7 +830,7 @@ export default function ProviderAdmin({
                       setForm({
                         ...form,
                         capabilities: active
-                          ? form.capabilities.filter((c) => c !== item.id)
+                          ? form.capabilities.filter(c => c !== item.id)
                           : [...form.capabilities, item.id],
                       })
                     }
@@ -677,7 +847,7 @@ export default function ProviderAdmin({
               margin-bottom: 8px;
             `}
           >
-            <span css={labelCss}>Reasoning effort tiers (optional)</span>
+            <span css={s.labelCss}>Reasoning effort tiers (optional)</span>
             <div
               css={css`
                 display: flex;
@@ -685,7 +855,7 @@ export default function ProviderAdmin({
                 gap: 6px;
               `}
             >
-              {EFFORT_TIERS.map((tier) => {
+              {EFFORT_TIERS.map(tier => {
                 const active = form.effortLevels.includes(tier);
                 return (
                   <button
@@ -696,7 +866,7 @@ export default function ProviderAdmin({
                       setForm({
                         ...form,
                         effortLevels: active
-                          ? form.effortLevels.filter((t) => t !== tier)
+                          ? form.effortLevels.filter(t => t !== tier)
                           : [...form.effortLevels, tier],
                       })
                     }
@@ -714,19 +884,37 @@ export default function ProviderAdmin({
                 margin-bottom: 8px;
               `}
             >
-              <label css={labelCss} htmlFor="ai-provider-effort-param">
+              <label css={s.labelCss} htmlFor="ai-provider-effort-param">
                 Effort request field
               </label>
               <input
                 id="ai-provider-effort-param"
-                css={fieldCss}
+                css={s.fieldCss}
                 value={form.effortParam}
-                onChange={(event) =>
+                onChange={event =>
                   setForm({ ...form, effortParam: event.target.value })
                 }
                 placeholder="reasoning_effort"
               />
             </div>
+          )}
+
+          {probeNotice && (
+            <output
+              css={css`
+                display: block;
+                margin-top: 8px;
+                padding: 8px 10px;
+                border-radius: ${theme.borderRadius ?? 6}px;
+                border: 1px solid
+                  ${probeNotice.ok ? p.successBorder : p.errorBorder};
+                background: ${probeNotice.ok ? p.successBg : p.errorBg};
+                color: ${probeNotice.ok ? p.success : p.error};
+                font-size: 12px;
+              `}
+            >
+              {probeNotice.text}
+            </output>
           )}
 
           <div
@@ -735,6 +923,8 @@ export default function ProviderAdmin({
               align-items: center;
               justify-content: space-between;
               margin-top: 10px;
+              flex-wrap: wrap;
+              gap: 8px;
             `}
           >
             <div
@@ -751,8 +941,8 @@ export default function ProviderAdmin({
               />
               <span
                 css={css`
-                  color: #9db0c9;
-                  font-size: 9.5px;
+                  color: ${p.textSecondary};
+                  font-size: 12px;
                 `}
               >
                 Enabled
@@ -761,12 +951,20 @@ export default function ProviderAdmin({
             <div
               css={css`
                 display: flex;
-                gap: 8px;
+                gap: 6px;
               `}
             >
               <button
                 type="button"
-                css={secondaryButtonCss}
+                css={s.secondaryButtonCss}
+                onClick={runTest}
+                disabled={testing || saving}
+              >
+                {testing ? 'Testing…' : 'Test connection'}
+              </button>
+              <button
+                type="button"
+                css={s.secondaryButtonCss}
                 onClick={cancelEdit}
                 disabled={saving}
               >
@@ -774,11 +972,11 @@ export default function ProviderAdmin({
               </button>
               <button
                 type="button"
-                css={primaryButtonCss}
+                css={s.primaryButtonCss}
                 onClick={submit}
                 disabled={saving}
               >
-                {saving ? "Saving…" : "Save provider"}
+                {saving ? 'Saving…' : 'Save provider'}
               </button>
             </div>
           </div>

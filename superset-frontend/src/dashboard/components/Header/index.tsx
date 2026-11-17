@@ -43,6 +43,8 @@ import {
 } from '@superset-ui/core/components';
 import { findPermission } from 'src/utils/findPermission';
 import { useIsMobile } from 'src/hooks/useIsMobile';
+import { useAIStudio } from 'src/ai-studio';
+import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
 import { safeStringify } from 'src/utils/safeStringify';
 import Subject from 'src/types/Subject';
 import { DashboardLayout, RootState } from 'src/dashboard/types';
@@ -575,6 +577,14 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
     findPermission('can_set_embedded', 'Dashboard', user.roles);
   const userCanExport = !!dashboardInfo.dash_export_perm;
   const isEmbedded = !dashboardInfo?.userId;
+  const {
+    isDockedOpen: isAiStudioDockedOpen,
+    toggleDocked: toggleAiStudioDocked,
+  } = useAIStudio();
+  const showAiStudioToggle =
+    isAuthenticatedUser() &&
+    isFeatureEnabled(FeatureFlag.AiStudio) &&
+    !isEmbedded;
 
   const handleOnPropertiesChange = useCallback(
     (updates: DashboardPropertiesUpdate) => {
@@ -778,6 +788,20 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
         ) : (
           <div css={actionButtonsStyle}>
             {NavExtension && <NavExtension />}
+            {showAiStudioToggle && (
+              <Button
+                buttonStyle="secondary"
+                buttonSize="small"
+                onClick={toggleAiStudioDocked}
+                data-test="ai-studio-host-toggle"
+                className="action-button"
+                aria-label={t('AI Studio')}
+                aria-expanded={isAiStudioDockedOpen}
+              >
+                <Icons.ThunderboltOutlined iconSize="m" />
+                {t('AI Studio')}
+              </Button>
+            )}
             {userCanEdit && !isEmbedded && !isMobile && (
               <Button
                 buttonStyle="secondary"
@@ -805,10 +829,13 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
       handleCtrlZ,
       handleEnterEditMode,
       hasUnsavedChanges,
+      isAiStudioDockedOpen,
       isEmbedded,
       isMobile,
       overwriteDashboard,
       redoLength,
+      showAiStudioToggle,
+      toggleAiStudioDocked,
       undoLength,
       userCanEdit,
       userCanSaveAs,

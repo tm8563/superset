@@ -16,20 +16,28 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { noop } from 'lodash-es';
 import type { SqlLabRootState } from 'src/SqlLab/types';
+import { t } from '@apache-superset/core/translation';
 import { css, styled } from '@apache-superset/core/theme';
-import { FeatureFlag, isFeatureEnabled, useComponentDidUpdate } from '@superset-ui/core';
-import { Grid, Splitter } from '@superset-ui/core/components';
+import {
+  FeatureFlag,
+  isFeatureEnabled,
+  useComponentDidUpdate,
+} from '@superset-ui/core';
+import { Button, Grid, Icons, Splitter } from '@superset-ui/core/components';
 import { useViews } from 'src/core';
 import useEffectEvent from 'src/hooks/useEffectEvent';
 import useStoredSidebarWidth from 'src/components/ResizableSidebar/useStoredSidebarWidth';
+import { useAIStudio } from 'src/ai-studio';
 import AIStudioScoped from 'src/ai-studio/AIStudioScoped';
 import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
 import {
   SQL_EDITOR_LEFTBAR_WIDTH,
   SQL_EDITOR_RIGHTBAR_WIDTH,
+  SQL_EDITOR_STATUSBAR_HEIGHT,
 } from 'src/SqlLab/constants';
 import { ViewLocations } from 'src/SqlLab/contributions';
 import ViewListExtension from 'src/components/ViewListExtension';
@@ -42,9 +50,12 @@ const AI_STUDIO_SQLLAB_DEFAULT_WIDTH = 420;
 const AI_STUDIO_SQLLAB_MIN_WIDTH = 320;
 
 const StyledContainer = styled.div`
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
+  flex: 1;
 
   & .ant-splitter-panel:not(.sqllab-body):not(.queryPane) {
     background-color: ${({ theme }) => theme.colorBgBase};
@@ -54,6 +65,15 @@ const StyledContainer = styled.div`
     flex-grow: 1 !important;
     padding-top: ${({ theme }) => theme.sizeUnit * 2.5}px;
   }
+`;
+
+const SqlLabAiStudioToolbar = styled.div`
+  position: absolute;
+  top: ${({ theme }) => theme.sizeUnit * 2}px;
+  right: ${({ theme }) => theme.sizeUnit * 4}px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
 `;
 
 const StyledSidebar = styled.div`
@@ -110,12 +130,45 @@ const AppLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   );
   const showAiStudio =
     isAuthenticatedUser() && isFeatureEnabled(FeatureFlag.AiStudio);
+  const { registerHost, unregisterHost, isDockedOpen, toggleDocked } =
+    useAIStudio();
+
+  useEffect(() => {
+    if (!showAiStudio) return undefined;
+    registerHost({
+      variant: 'sqllab',
+      statusBarOffset: Math.max(40, (SQL_EDITOR_STATUSBAR_HEIGHT ?? 24) + 16),
+    });
+  }, [showAiStudio, registerHost]);
+
+  useEffect(
+    () => () => {
+      unregisterHost('sqllab');
+    },
+    [unregisterHost],
+  );
 
   const container = (
     <StyledContainer>
+      {showAiStudio && (
+        <SqlLabAiStudioToolbar>
+          <Button
+            buttonStyle="secondary"
+            buttonSize="small"
+            onClick={toggleDocked}
+            data-test="ai-studio-host-toggle"
+            aria-label={t('AI Studio')}
+            aria-expanded={isDockedOpen}
+          >
+            <Icons.ThunderboltOutlined iconSize="m" />
+            {t('AI Studio')}
+          </Button>
+        </SqlLabAiStudioToolbar>
+      )}
       <Splitter
         css={css`
           flex: 1;
+          min-height: 0;
         `}
         lazy
         onResizeEnd={onSidebarChange}
@@ -158,12 +211,10 @@ const AppLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
     </StyledContainer>
   );
 
-  // The outer AI Studio Splitter only mounts when the panel would actually
-  // render — AppLayout.test.tsx fully mocks the Splitter module with a
-  // mock that can't distinguish nested instances, so an unconditional wrap
-  // would break every existing test's panel-count/button assertions
-  // regardless of this flag's value.
-  if (!showAiStudio) return container;
+  // Render the outer AI Studio Splitter ONLY when AI Studio is enabled AND
+  // open in docked mode (`mode === 'docked' && open`) so SQL Lab reclaims
+  // 100% of the viewport width when AI Studio is closed or floating.
+  if (!showAiStudio || !isDockedOpen) return container;
   return (
     <Splitter
       lazy
@@ -176,6 +227,14 @@ const AppLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
       onResize={noop}
       css={css`
         flex: 1;
+        min-height: 0;
+        overflow: hidden;
+
+        & > .ant-splitter-panel {
+          display: flex !important;
+          flex-direction: column;
+          min-height: 0;
+        }
       `}
     >
       <Splitter.Panel>{container}</Splitter.Panel>

@@ -1,25 +1,80 @@
-import { type PaletteCommand } from "./CommandPalette";
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+import AIStudioFloatingHost from './AIStudioFloatingHost';
+import {
+  AI_STUDIO_UI_STORAGE_KEY,
+  AIStudioProvider,
+  type AIStudioContextValue,
+  type AIStudioExploreHostContext,
+  type AIStudioHostConfig,
+  type AIStudioMode,
+  type AIStudioSection,
+  type AIStudioVariant,
+  notifyAIStudio,
+  openAIStudioDocked,
+  openAIStudioFloating,
+  PALETTE_COMMANDS,
+  registerAIStudioHost,
+  resetAIStudioStateForTests,
+  setAIStudioMode,
+  setAIStudioOpen,
+  setAIStudioSection,
+  toggleAIStudioDocked,
+  toggleAIStudioOpen,
+  unregisterAIStudioHost,
+  useAIStudio,
+} from './AIStudioContext';
 
-export type AIStudioSection =
-  "chat" | "tasks" | "changes" | "tools" | "providers" | "context" | "settings";
+export {
+  AI_STUDIO_UI_STORAGE_KEY,
+  AIStudioFloatingHost,
+  AIStudioProvider,
+  notifyAIStudio,
+  openAIStudioDocked,
+  openAIStudioFloating,
+  PALETTE_COMMANDS as paletteCommands,
+  registerAIStudioHost,
+  resetAIStudioStateForTests,
+  setAIStudioMode,
+  setAIStudioOpen,
+  setAIStudioSection,
+  toggleAIStudioDocked,
+  toggleAIStudioOpen,
+  unregisterAIStudioHost,
+  useAIStudio,
+};
 
-export const paletteCommands: PaletteCommand[] = [
-  { id: "chat", icon: "✦", label: "Open AI Chat", detail: "Ask, edit, analyze, or build" },
-  { id: "tasks", icon: "☑", label: "View agent tasks", detail: "Running work and history" },
-  { id: "changes", icon: "⇄", label: "Review pending changes", detail: "Approve or reject staged diffs" },
-  { id: "tools", icon: "⌘", label: "Browse MCP tools", detail: "Live, permission-aware tool registry" },
-  { id: "providers", icon: "◉", label: "Switch AI provider", detail: "Server-configured models" },
-  { id: "context", icon: "⌁", label: "Inspect dashboard context", detail: "Structured metadata attached to this session" },
-  { id: "settings", icon: "⚙", label: "Open AI Studio settings", detail: "Execution and privacy posture" },
-];
+export type {
+  AIStudioContextValue,
+  AIStudioExploreHostContext,
+  AIStudioHostConfig,
+  AIStudioMode,
+  AIStudioSection,
+  AIStudioVariant,
+};
 
-/** AI Studio only ever appears inline, via the separate AIStudioScoped mount
- * on Dashboard (DashboardBuilder.tsx) and SQL Lab (SqlLab/components/
- * AppLayout/index.tsx) pages. There is no floating fallback on any other
- * route -- it showed up on Superset's own list/management views (dashboard
- * list, chart list, dataset list, saved query list, etc.), which was never
- * wanted. This component stays only so views/App.tsx's existing mount point
- * doesn't need to change. */
+/**
+ * Global floating hotline host mounted in `views/App.tsx`. It renders the
+ * bottom-right hotline FAB and non-modal floating popup ONLY when an eligible
+ * host view (`dashboard`, `explore`, `sqllab`) is registered and not in
+ * standalone/embedded mode.
+ */
 export default function AIStudio() {
-  return null;
+  return <AIStudioFloatingHost />;
 }

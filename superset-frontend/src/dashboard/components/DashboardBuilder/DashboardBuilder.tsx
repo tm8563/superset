@@ -76,6 +76,7 @@ import FilterBar from 'src/dashboard/components/nativeFilters/FilterBar';
 import { useUiConfig } from 'src/components/UiConfigContext';
 import { isMobileConsumptionEnabled, useIsMobile } from 'src/hooks/useIsMobile';
 import ResizableSidebar from 'src/components/ResizableSidebar';
+import { useAIStudio } from 'src/ai-studio';
 import AIStudioScoped from 'src/ai-studio/AIStudioScoped';
 import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
 import {
@@ -91,6 +92,7 @@ import { selectCanRestoreDashboard } from 'src/features/versionHistory/canRestor
 import {
   closeVersionHistoryPanel,
   selectIsDashboardVersionPreviewActive,
+  selectIsVersionHistoryPanelOpen,
 } from 'src/features/versionHistory/reducer';
 import { StickyTabsOffsetContext } from 'src/dashboard/components/gridComponents/TabsRenderer';
 import { isEmbedded } from 'src/dashboard/util/isEmbedded';
@@ -649,16 +651,66 @@ const DashboardBuilder = () => {
   // The visible bottom includes global navigation until it scrolls away.
   const [barBottomOffset, setBarBottomOffset] = useState(0);
 
+  const isVersionHistoryPanelOpen = useSelector(
+    selectIsVersionHistoryPanelOpen,
+  );
+  const {
+    registerHost,
+    unregisterHost,
+    isDockedOpen: isAiStudioDockedOpen,
+    setOpen: setAiStudioOpen,
+  } = useAIStudio();
+  const showAiStudio =
+    isAuthenticatedUser() &&
+    isFeatureEnabled(FeatureFlag.AiStudio) &&
+    !isEmbedded() &&
+    !isReport &&
+    standaloneMode !== DashboardStandaloneMode.HideNavAndTitle;
+
+  useEffect(() => {
+    if (!showAiStudio) return undefined;
+    registerHost({
+      variant: 'dashboard',
+      dashboardId: Number(dashboardId) || null,
+      topOffset: barTopOffset,
+      bottomOffset: barBottomOffset,
+      onBeforeDockOpen: () => {
+        dispatch(closeVersionHistoryPanel());
+      },
+    });
+  }, [
+    showAiStudio,
+    dashboardId,
+    barTopOffset,
+    barBottomOffset,
+    dispatch,
+    registerHost,
+  ]);
+
+  useEffect(
+    () => () => {
+      unregisterHost('dashboard');
+    },
+    [unregisterHost],
+  );
+
+  useEffect(() => {
+    if (isVersionHistoryPanelOpen && isAiStudioDockedOpen) {
+      setAiStudioOpen(false);
+    }
+  }, [isVersionHistoryPanelOpen, isAiStudioDockedOpen, setAiStudioOpen]);
+
   useEffect(() => {
     setBarTopOffset(headerRef.current?.getBoundingClientRect()?.height || 0);
-    const measureHistory =
-      isFeatureEnabled(FeatureFlag.VersionHistory) && !isEmbedded();
+    const measureRightRail =
+      (isFeatureEnabled(FeatureFlag.VersionHistory) ||
+        (isAuthenticatedUser() && isFeatureEnabled(FeatureFlag.AiStudio))) &&
+      !isEmbedded();
     const updateBottomOffset = () => {
-      if (!measureHistory) return;
+      if (!measureRightRail) return;
       const headerRect = headerRef.current?.getBoundingClientRect();
-      setBarBottomOffset(
-        Math.max(headerRect?.height || 0, headerRect?.bottom || 0),
-      );
+      const next = Math.max(headerRect?.height || 0, headerRect?.bottom || 0);
+      setBarBottomOffset(prev => (Math.abs(next - prev) >= 1 ? next : prev));
     };
     updateBottomOffset();
 
@@ -675,7 +727,7 @@ const DashboardBuilder = () => {
     }
 
     // Capture also observes the content scrollport used by the chat shell.
-    if (measureHistory) {
+    if (measureRightRail) {
       window.addEventListener('scroll', updateBottomOffset, {
         capture: true,
         passive: true,
@@ -1065,8 +1117,12 @@ const DashboardBuilder = () => {
               <Loading />
             )}
             {editMode && <BuilderComponentPane topOffset={barTopOffset} />}
-            {isAuthenticatedUser() && isFeatureEnabled(FeatureFlag.AiStudio) && (
-              <AIStudioScoped variant="dashboard" />
+            {showAiStudio && isAiStudioDockedOpen && (
+              <AIStudioScoped
+                variant="dashboard"
+                topOffset={barTopOffset}
+                bottomOffset={barBottomOffset}
+              />
             )}
           </StyledDashboardContent>
         </DashboardContentWrapper>

@@ -29,7 +29,7 @@ import {
 } from 'react';
 import { lazyWithRetry } from 'src/utils/lazyWithRetry';
 import { bindActionCreators, Dispatch } from 'redux';
-import { connect, shallowEqual, useSelector } from 'react-redux';
+import { connect, shallowEqual, useDispatch, useSelector } from 'react-redux';
 import {
   useChangeEffect,
   useComponentDidMount,
@@ -104,7 +104,14 @@ import {
 } from 'src/explore/types';
 import { Slice } from 'src/types/Chart';
 import { User } from 'src/types/bootstrapTypes';
-import { selectIsChartVersionPreviewActive } from 'src/features/versionHistory/reducer';
+import {
+  closeVersionHistoryPanel,
+  selectIsChartVersionPreviewActive,
+  selectIsVersionHistoryPanelOpen,
+} from 'src/features/versionHistory/reducer';
+import { useAIStudio } from 'src/ai-studio';
+import AIStudioScoped from 'src/ai-studio/AIStudioScoped';
+import { isAuthenticatedUser } from 'src/utils/getBootstrapData';
 import ExploreChartPanel from '../ExploreChartPanel';
 import ConnectedControlPanelsContainer from '../ControlPanelsContainer';
 import SaveModal from '../SaveModal';
@@ -145,7 +152,7 @@ const ExplorePanelContainer = styled.div`
     }
     .main-explore-content {
       flex: 1;
-      min-width: ${theme.sizeUnit * 128}px;
+      min-width: ${theme.sizeUnit * 120}px;
       border-left: 1px solid ${theme.colorSplit};
       padding: 0 ${theme.sizeUnit * 4}px;
       .panel {
@@ -453,9 +460,66 @@ function ExploreViewContainer(props: ExploreViewContainerProps) {
   );
   const tabId = useTabId();
   const history = useHistory();
+  const dispatch = useDispatch();
   const isChartVersionPreviewActive = useSelector(
     selectIsChartVersionPreviewActive,
   );
+  const isVersionHistoryPanelOpen = useSelector(
+    selectIsVersionHistoryPanelOpen,
+  );
+  const {
+    registerHost,
+    unregisterHost,
+    isDockedOpen: isAiStudioDockedOpen,
+    setOpen: setAiStudioOpen,
+  } = useAIStudio();
+  const showAiStudio =
+    isAuthenticatedUser() &&
+    isFeatureEnabled(FeatureFlag.AiStudio) &&
+    props.standalone !== ExploreStandaloneMode.HideNav;
+
+  useEffect(() => {
+    if (!showAiStudio) return undefined;
+    registerHost({
+      variant: 'explore',
+      exploreContext: {
+        chartId: props.slice?.slice_id,
+        datasourceId: props.datasource?.id,
+        datasourceType: props.datasource_type,
+        vizType: props.vizType,
+        formData:
+          (props.form_data as unknown as Record<string, unknown>) ?? undefined,
+        chartName: props.sliceName ?? props.slice?.slice_name ?? undefined,
+      },
+      onBeforeDockOpen: () => {
+        dispatch(closeVersionHistoryPanel());
+      },
+    });
+  }, [
+    showAiStudio,
+    props.slice?.slice_id,
+    props.slice?.slice_name,
+    props.sliceName,
+    props.datasource?.id,
+    props.datasource_type,
+    props.vizType,
+    props.form_data,
+    dispatch,
+    registerHost,
+  ]);
+
+  useEffect(
+    () => () => {
+      unregisterHost('explore');
+    },
+    [unregisterHost],
+  );
+
+  useEffect(() => {
+    if (isVersionHistoryPanelOpen && isAiStudioDockedOpen) {
+      setAiStudioOpen(false);
+    }
+  }, [isVersionHistoryPanelOpen, isAiStudioDockedOpen, setAiStudioOpen]);
 
   const theme = useTheme();
 
@@ -1303,6 +1367,9 @@ function ExploreViewContainer(props: ExploreViewContainerProps) {
           <Suspense fallback={null}>
             <ExploreVersionHistory />
           </Suspense>
+        )}
+        {showAiStudio && isAiStudioDockedOpen && (
+          <AIStudioScoped variant="explore" />
         )}
       </ExplorePanelContainer>
       {props.isSaveModalVisible && (

@@ -1,6 +1,81 @@
-import { css } from "@apache-superset/core/theme";
-import AIStudioContent from "./AIStudioContent";
-import type { AIStudioSection } from "./index";
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+import { styled, useTheme } from '@apache-superset/core/theme';
+import AIStudioContent from './AIStudioContent';
+import type { AIStudioSection } from './index';
+import { getStudioPalette } from './themeTokens';
+
+const PanelAside = styled('aside', {
+  shouldForwardProp: prop => !String(prop).startsWith('$'),
+})<{
+  $maxWidth: number;
+  $hasExplicitWidth: boolean;
+  $isDashboard: boolean;
+  $overlayTopOffset: number;
+  $borderColor: string;
+  $bgColor: string;
+  $textColor: string;
+  $shadowValue: string;
+}>`
+  display: flex;
+  flex-direction: column;
+  width: ${({ $hasExplicitWidth, $maxWidth }) =>
+    $hasExplicitWidth ? `clamp(310px, 26vw, ${$maxWidth}px)` : '100%'};
+  flex: ${({ $hasExplicitWidth, $maxWidth }) =>
+    $hasExplicitWidth ? `0 0 clamp(310px, 26vw, ${$maxWidth}px)` : '1'};
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border-left: 1px solid ${({ $borderColor }) => $borderColor};
+  background: ${({ $bgColor }) => $bgColor};
+  color: ${({ $textColor }) => $textColor};
+  font-family: ${({ theme }) => theme.fontFamily};
+  box-sizing: border-box;
+
+  ${({ $isDashboard, $overlayTopOffset, $shadowValue }) =>
+    $isDashboard
+      ? `
+        @media (max-width: 1199px) {
+          position: fixed;
+          top: ${Math.max(0, $overlayTopOffset)}px;
+          right: 54px;
+          bottom: 0;
+          width: min(390px, calc(100vw - 54px));
+          height: auto;
+          z-index: 105;
+          box-shadow: ${$shadowValue};
+        }
+        @media (max-width: 640px) {
+          top: 0;
+          right: 0;
+          bottom: 0;
+          left: 0;
+          width: 100%;
+          height: 100vh;
+          height: 100dvh;
+          border-left: 0;
+          z-index: 1200;
+        }
+      `
+      : ''}
+`;
 
 type Props = {
   section: AIStudioSection;
@@ -8,37 +83,37 @@ type Props = {
   onClose: () => void;
   onOpenPalette: () => void;
   onNotify: (message: string) => void;
-  /** Fixed pixel width for a plain flex sibling (dashboard). Omit to fill
-   * 100% of the parent instead, for a Splitter.Panel that already owns the
-   * sizing (SQL Lab). */
+  /** Responsive desktop inline width when mounted beside a Dashboard. Omit
+   * to fill 100% of a Splitter.Panel (SQL Lab). */
   width?: number;
-  variant: "dashboard" | "sqllab";
+  /** Viewport top offset (header/filter bar) for tablet/mobile docked overlay. */
+  overlayTopOffset?: number;
+  variant: 'dashboard' | 'explore' | 'sqllab';
 };
 
-export default function AIStudioInlinePanel({ width, ...contentProps }: Props) {
+export default function AIStudioInlinePanel({
+  width,
+  overlayTopOffset = 0,
+  ...contentProps
+}: Props) {
+  const theme = useTheme();
+  const p = getStudioPalette(theme);
+  const isDashboard = contentProps.variant === 'dashboard';
+  const maxWidth = width ?? 390;
+
   return (
-    <div
-      css={css`
-        position: sticky;
-        top: 0;
-        flex: ${width ? `0 0 ${width}px` : "1"};
-        width: ${width ? `${width}px` : "100%"};
-        /* A dashboard's row (.dashboard-content) has no bounded height of its
-         * own — with align-items:stretch (the default), a height:100% child
-         * here would instead match its .grid-container sibling's *content*
-         * height, which grows with however many chart rows the dashboard
-         * has (and can be thousands of px on a long dashboard) rather than
-         * the viewport. A dvh height sidesteps that entirely; sticky keeps
-         * it pinned as the page scrolls. SQL Lab's own Splitter.Panel is
-         * already properly viewport-bounded, so 100% is correct there. */
-        height: ${width ? "100dvh" : "100%"};
-        max-height: 100dvh;
-        overflow: hidden;
-        border-left: 1px solid rgba(255, 255, 255, 0.08);
-        background: rgba(9, 18, 32, 0.97);
-      `}
+    <PanelAside
+      aria-label="AI Studio workspace"
+      $hasExplicitWidth={width !== undefined}
+      $maxWidth={maxWidth}
+      $isDashboard={isDashboard}
+      $overlayTopOffset={overlayTopOffset}
+      $borderColor={p.border}
+      $bgColor={p.surface}
+      $textColor={p.text}
+      $shadowValue={p.shadow}
     >
       <AIStudioContent {...contentProps} />
-    </div>
+    </PanelAside>
   );
 }
