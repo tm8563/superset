@@ -217,12 +217,26 @@ def save_attachment(user: User, file: FileStorage) -> AIStudioAttachment:
             os.remove(dest_path)
         raise
 
+    # Stored text and file names are masked with the same guard as chat messages.
+    # Without a configured guard nothing is stored, and the upload is refused.
+    from superset.ai_studio import runtime
+
+    try:
+        guard = runtime.require_guard()
+        display_name = guard.mask_text(sanitize_title(file.filename)[:255], remote=False).text
+        if extracted_text:
+            extracted_text = guard.mask_text(extracted_text, remote=False).text
+    except Exception as exc:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise AIStudioError("The attachment could not be stored: the privacy guard is not available.") from exc
+
     attachment = AIStudioAttachment(
         user_id=user.id,
         kind=kind,
         extension=extension,
         content_type=content_type,
-        original_filename=sanitize_title(file.filename)[:255],
+        original_filename=display_name[:255],
         storage_filename=storage_filename,
         size_bytes=size_bytes,
         extracted_text=extracted_text,

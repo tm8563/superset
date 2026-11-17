@@ -141,6 +141,9 @@ class AIStudioProvider(Model):
     capabilities_json = Column(Text, nullable=False, default='["chat"]')
     effort_levels_json = Column(Text, nullable=False, default="[]")
     effort_param = Column(String(64), nullable=True)
+    # Wire format: "openai" (OpenAI-compatible servers), "anthropic" or "gemini".
+    # See superset/ai_studio/protocols.py.
+    api_format = Column(String(32), nullable=False, default="openai", server_default="openai")
     enabled = Column(Boolean, nullable=False, default=True, index=True)
     created_by_fk = Column(Integer, ForeignKey("ab_user.id"), nullable=True)
     created_on = Column(DateTime, nullable=False, default=utcnow)

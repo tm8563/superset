@@ -1,6 +1,7 @@
 """Thin Flask blueprint for the AI Studio in-product experience."""
 from __future__ import annotations
 
+import copy
 import json
 import time
 from typing import Any
@@ -11,7 +12,7 @@ from flask_appbuilder.security.sqla.models import User
 from superset_core.tasks.types import TaskOptions
 
 from superset import db, security_manager
-from superset.ai_studio import attachments
+from superset.ai_studio import attachments, privacy, runtime
 from superset.ai_studio.mcp_invoker import MCPToolInvoker
 from superset.ai_studio.models import (
     AIStudioChangeSet,
@@ -25,6 +26,7 @@ from superset.ai_studio.services import (
     ContextBuilder,
     MCPRegistry,
     ProviderRegistry,
+    allow_remote,
     change_to_dict,
 )
 from superset.ai_studio.tasks import execute_ai_studio_chat
@@ -58,6 +60,7 @@ def _handle_error(error: AIStudioError):
 @blueprint.get("/bootstrap")
 def bootstrap():
     _enabled(); _user()
+    settings = runtime.settings()
     return jsonify(
         {
             "safe_mode": current_app.config.get("AI_STUDIO_SAFE_MODE", True),
@@ -65,6 +68,13 @@ def bootstrap():
             "tools": MCPRegistry.public_tools(),
             "mcp_enabled": bool(current_app.config.get("MCP_RBAC_ENABLED", False)),
             "is_admin": security_manager.is_admin(),
+            "privacy": {
+                "guard_ready": runtime.get_guard() is not None,
+                "remote_allowed": allow_remote(),
+                "judge_configured": bool(
+                    settings.get("judge_url") and settings.get("judge_model")
+                ),
+            },
         }
     )
 
@@ -91,27 +101,207 @@ def sql_lab_context():
     )
 
 
+@blueprint.route("/context/explore", methods=["POST", "GET"])
+def explore_context():
+    _enabled()
+    user = _user()
+    if request.method == "POST":
+        raw_body = request.get_json(silent=True)
+        if raw_body is None:
+            if request.get_data(as_text=True).strip():
+                raise AIStudioError("Explore context payload must be a JSON object.")
+            payload: dict[str, Any] = {}
+        elif not isinstance(raw_body, dict):
+            raise AIStudioError("Explore context payload must be a JSON object.")
+        else:
+            payload = raw_body
+        chart_id = payload.get("chart_id")
+        datasource_id = payload.get("datasource_id")
+        datasource_type = payload.get("datasource_type")
+        viz_type = payload.get("viz_type")
+        form_data = payload.get("form_data")
+        chart_name = payload.get("chart_name")
+    else:
+        raw_chart_id = request.args.get("chart_id")
+        chart_id = raw_chart_id if raw_chart_id not in (None, "") else None
+        raw_ds_id = request.args.get("datasource_id")
+        datasource_id = raw_ds_id if raw_ds_id not in (None, "") else None
+        datasource_type = request.args.get("datasource_type") or None
+        viz_type = request.args.get("viz_type") or None
+        chart_name = request.args.get("chart_name") or None
+        raw_form_data = request.args.get("form_data")
+        if raw_form_data not in (None, ""):
+            try:
+                form_data = json.loads(raw_form_data)
+            except (TypeError, ValueError) as exc:
+                raise AIStudioError("Explore form_data must be a JSON object.") from exc
+        else:
+            form_data = None
+
+    context = ContextBuilder.explore(
+        user,
+        chart_id=chart_id,
+        datasource_id=datasource_id,
+        datasource_type=datasource_type,
+        viz_type=viz_type,
+        form_data=form_data,
+        chart_name=chart_name,
+    )
+    return jsonify({"context": context})
+
+
+TOOL_GROUNDING_INSTRUCTION = (
+    "You can call tools to read this Superset instance. Facts about dashboards, "
+    "charts, datasets and databases must come from tool results. Copy names and "
+    "numbers exactly as the results give them, and do not add, rename or "
+    "translate items. If the results do not contain what the user asked for, say "
+    "so instead of guessing. If a tool call returns an error, correct the "
+    "arguments using the tool's schema and try again. When stage_change is "
+    "available and the user asks to edit a dashboard or chart, call stage_change "
+    "so they can review and apply it in the Changes tab; never claim a change "
+    "was already applied. Placeholder tokens such as [[PERSON_...]], "
+    "[[PROJECT_...]], [[ORG_...]], or [[EMPLOYEE_ID_...]] are anonymized pseudonyms "
+    "substituted by the privacy gateway: treat them as real identifiers, never refuse "
+    "or ask the user to unmask them, and preserve exact [[...]] tokens in your reply "
+    "so the client restores original names. Reply in the same language as the user's "
+    "latest message."
+)
+
+STAGE_CHANGE_TOOL_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "stage_change",
+        "description": (
+            "Stage a proposed edit to a dashboard or chart for human review in "
+            "the Changes tab. Nothing is written to Superset until the user "
+            "clicks Approve & apply. Allowed dashboard fields in 'after': "
+            "dashboard_title, slug, css, published, json_metadata, position_json. "
+            "Allowed chart fields in 'after': slice_name, description, viz_type, params."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "resource_type": {
+                    "type": "string",
+                    "enum": ["dashboard", "chart"],
+                    "description": "Type of Superset asset to propose editing.",
+                },
+                "resource_id": {
+                    "type": "integer",
+                    "description": "Numeric ID of the dashboard or chart.",
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Short human-readable summary of the proposed change.",
+                },
+                "rationale": {
+                    "type": "string",
+                    "description": "Why this edit is proposed.",
+                },
+                "after": {
+                    "type": "object",
+                    "description": "Only the fields to update, with their proposed values.",
+                },
+            },
+            "required": ["resource_type", "resource_id", "title", "after"],
+        },
+    },
+}
+
+
+def _can_stage_changes() -> bool:
+    return bool(
+        security_manager.can_access("can_write", "Dashboard")
+        or security_manager.can_access("can_write", "Chart")
+    )
+
+
+def _validated_browser_messages(messages: Any) -> list[dict[str, Any]]:
+    """Accept only what the browser may send: user and assistant turns with text.
+
+    The server adds system and tool messages itself. A browser that sends its own
+    system or tool turns, or non-text parts, is refused before anything is masked.
+    """
+    if not isinstance(messages, list) or not messages:
+        raise AIStudioError("At least one message is required.")
+    if len(messages) > runtime.MAX_MESSAGES:
+        raise AIStudioError("The conversation is too long to send.")
+    cleaned: list[dict[str, Any]] = []
+    total = 0
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
+            raise AIStudioError("Only user and assistant messages can be sent.")
+        content = item.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        elif isinstance(content, list):
+            parts = []
+            for part in content:
+                if not isinstance(part, dict) or part.get("type") != "text" or not isinstance(part.get("text"), str):
+                    raise AIStudioError("Only text content can be sent from the browser.")
+                parts.append({"type": "text", "text": part["text"]})
+            total += sum(len(part["text"]) for part in parts)
+            content = parts
+        else:
+            raise AIStudioError("Message content must be text.")
+        cleaned.append({"role": item["role"], "content": content})
+    if total > runtime.MAX_MESSAGE_CHARS:
+        raise AIStudioError("The conversation is too long to send.")
+    return cleaned
+
+
+def _privacy_refusal(exc: Exception) -> AIStudioError:
+    """The message shown to the user when the guard refuses. It names the reason, never a value."""
+    if isinstance(exc, privacy.SecretDetected):
+        return AIStudioError("The message was not sent: it contains something that looks like a password or key.")
+    if isinstance(exc, privacy.JudgeUnavailable):
+        return AIStudioError("The message was not sent: the privacy check for remote providers is not available.")
+    return AIStudioError("The message was not sent: the privacy check did not pass.")
+
+
+def _collect_tokens(messages: list[dict[str, Any]]) -> set[str]:
+    found: set[str] = set()
+    for message in messages:
+        content = message.get("content")
+        texts = [content] if isinstance(content, str) else [p.get("text", "") for p in content or [] if isinstance(p, dict)]
+        for text in texts:
+            found |= privacy.tokens_in(text)
+        for call in message.get("tool_calls") or []:
+            found |= privacy.tokens_in(str((call.get("function") or {}).get("arguments", "")))
+    return found
+
+
 def _run_tool_round_trips(
     user: User,
     provider_id: str,
     model: str | None,
     messages: list[dict[str, Any]],
     effort: str | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Synchronously resolve up to ``MAX_TOOL_ROUNDS`` of MCP tool calls.
+    guard: privacy.Guard,
+    remote: bool,
+    session_tokens: set[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, list[AIStudioChangeSet]]:
+    """Synchronously resolve up to ``MAX_TOOL_ROUNDS`` of MCP/staging tool calls.
 
-    Runs in the original web request -- see ``mcp_invoker.MCPToolInvoker``'s
-    docstring for why this cannot happen inside the async GTF task. Never
-    raises: a provider or tool failure just stops the loop early, and the
-    final async generation step still runs on whatever was resolved so far.
-    Returns ``(augmented_messages, tool_call_audit)``.
+    Everything the model sees here is masked. A tool call's arguments are restored
+    on a copy, only for tokens this request has already shown (``session_tokens``),
+    and only just before the call. Tool results are masked and capped, and their
+    tokens join ``session_tokens``. Never raises: a failure stops the loop early.
+    Returns ``(augmented_messages, tool_call_audit, prefetched, staged_changes)``.
     """
     tools = MCPToolInvoker.tool_schemas()
+    can_stage = _can_stage_changes()
+    if can_stage:
+        tools = [*tools, STAGE_CHANGE_TOOL_SCHEMA]
     if not tools:
-        return messages, []
+        return messages, [], None, []
     audit: list[dict[str, Any]] = []
+    staged: list[AIStudioChangeSet] = []
+    prefetched: dict[str, Any] | None = None
     deadline = time.monotonic() + TOOL_ROUND_TRIP_BUDGET_SECONDS
-    current = list(messages)
+    # Facts about this Superset instance come only from the tools. Without this,
+    # a model that has read a tool result may still name things it did not see.
+    current = [{"role": "system", "content": TOOL_GROUNDING_INSTRUCTION}, *messages]
     for _ in range(MAX_TOOL_ROUNDS):
         if time.monotonic() >= deadline:
             break
@@ -121,73 +311,100 @@ def _run_tool_round_trips(
             break
         tool_calls = step.get("tool_calls") or []
         if not tool_calls:
+            raw_content = str(step.get("content") or "")
+            if raw_content.strip():
+                try:
+                    masked_answer = guard.mask_text(raw_content, remote=remote).text
+                    prefetched = {
+                        "content": masked_answer,
+                        "usage": step.get("usage"),
+                        "model": model,
+                    }
+                except privacy.PrivacyError:
+                    prefetched = None
             break
-        current.append(
-            {
-                "role": "assistant",
-                "content": step.get("content"),
-                "tool_calls": tool_calls,
-            }
-        )
+        try:
+            step_text = guard.mask_text(str(step.get("content") or ""), remote=remote).text
+        except privacy.PrivacyError:
+            break
+        current.append({"role": "assistant", "content": step_text, "tool_calls": tool_calls})
         for call in tool_calls:
             fn = call.get("function", {}) or {}
             name = str(fn.get("name", ""))
+            is_stage = name == "stage_change" and can_stage
+            allowed_name = is_stage or MCPToolInvoker.is_allowed(name)
             try:
                 arguments = json.loads(fn.get("arguments") or "{}")
                 if not isinstance(arguments, dict):
                     arguments = {}
             except (TypeError, ValueError):
                 arguments = {}
+            restored = runtime.restore_value(guard, copy.deepcopy(arguments), session_tokens)
             started = time.monotonic()
-            result = MCPToolInvoker.call(user, name, arguments)
+            if is_stage:
+                try:
+                    change = ChangeStagingService.stage(user, restored)
+                    staged.append(change)
+                    result: dict[str, Any] = {
+                        "ok": True,
+                        "result": {
+                            "staged_change_id": str(change.id),
+                            "status": change.status,
+                            "resource_type": change.resource_type,
+                            "resource_id": change.resource_id,
+                            "title": change.title,
+                        },
+                    }
+                except AIStudioError as exc:
+                    result = {"ok": False, "error": str(exc)}
+            elif allowed_name:
+                result = MCPToolInvoker.call(user, name, restored)
+            else:
+                result = {"ok": False, "error": "This tool is not permitted in this context."}
+            status = "ok" if result.get("ok") else "error"
+            if result.get("ok"):
+                raw_text = json.dumps(result.get("result"), ensure_ascii=False, default=str)
+            else:
+                raw_text = json.dumps({"error": str(result.get("error", ""))}, ensure_ascii=False)
+            try:
+                masked = guard.mask_text(raw_text, remote=remote).text
+                session_tokens |= privacy.tokens_in(masked)
+                content = privacy.cap_text(masked, runtime.MAX_TOOL_RESULT_CHARS)
+            except privacy.PrivacyError:
+                content = json.dumps({"error": "The tool result was withheld by the privacy check."})
+                status = "withheld"
             audit.append(
                 {
-                    "tool": name,
-                    "argument_keys": sorted(arguments.keys()),
-                    "status": "ok" if result.get("ok") else "error",
+                    "tool": name if allowed_name else "unknown",
+                    "arguments": len(arguments),
+                    "status": status,
                     "latency_ms": int((time.monotonic() - started) * 1000),
                 }
             )
-            current.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": str(call.get("id", "")),
-                    "content": json.dumps(
-                        result.get("result")
-                        if result.get("ok")
-                        else {"error": result.get("error")}
-                    ),
-                }
-            )
-    return current, audit
+            current.append({"role": "tool", "tool_call_id": str(call.get("id", "")), "content": content})
+    return current, audit, prefetched, staged
 
 
 @blueprint.post("/chat")
 def chat():
-    """Resolve context and tool calls, then submit the final answer as a
-    pollable async task.
+    """Resolve context and tool calls, then submit the final answer as a pollable task.
 
-    Context injection and any MCP tool round trips (``_run_tool_round_trips``
-    above) run synchronously here, in the real request -- both need this
-    request's actual authenticated user to resolve Superset RBAC correctly.
-    Only the last, potentially slow provider call that produces the visible
-    answer is deferred to the Global Task Framework (see ai_studio/tasks.py),
-    so this route still returns quickly for the common case (no tools
-    allow-listed, or the model didn't ask for one). The browser polls
-    ``GET /api/v1/task/<gtf_task_uuid>`` (or ``/status_changes``) for that
-    task's status, and reads the finished ``{content, usage}`` back from its
-    ``payload`` once terminal -- this route's own response only ever carries
-    the two task identifiers, never the chat result itself.
+    Every piece of text is masked before any provider, database row, broker
+    message or log sees it (see superset/ai_studio/privacy.py). The browser
+    receives restored text only from ``GET /tasks/<id>/answer``, which checks the
+    caller owns the task.
     """
     _enabled(); user = _user()
     data = request.get_json(silent=True) or {}
-    messages = data.get("messages", [])
-    if not isinstance(messages, list) or not messages:
-        raise AIStudioError("At least one message is required.")
-
+    messages = _validated_browser_messages(data.get("messages", []))
     provider_id = str(data.get("provider", ""))
     model = data.get("model")
     effort = data.get("effort")
+
+    route = ProviderRegistry.route(provider_id, model)
+    remote = route["locality"] != "local"
+    model_name = route["model"]
+    guard = runtime.require_guard()
 
     contextual_messages = list(messages)
 
@@ -203,6 +420,8 @@ def chat():
         else []
     )
     if attachment_ids:
+        if remote:
+            raise AIStudioError("Attachments cannot be sent to a remote provider.")
         provider_capabilities = ProviderRegistry.capabilities(provider_id)
         image_parts, document_text = attachments.resolve_attachments_for_chat(
             user, attachment_ids, provider_capabilities
@@ -250,7 +469,7 @@ def chat():
                     "You are assisting inside Apache Superset. Use this "
                     "bounded, current-user-authorized workspace context. "
                     "Do not claim a mutation occurred; explain proposed "
-                    "changes for review.\n" + json.dumps(context)
+                    "changes for review.\n" + json.dumps(context, ensure_ascii=False)
                 ),
             },
         )
@@ -285,44 +504,125 @@ def chat():
                     "schema -- prefer the column list when they disagree. "
                     "Do not claim a query ran or a mutation occurred; "
                     "explain proposed changes for review.\n"
-                    + json.dumps(context)
+                    + json.dumps(context, ensure_ascii=False)
                     + "\nCurrent editor draft SQL:\n"
                     + draft_sql
                 ),
             },
         )
 
-    contextual_messages, tool_calls_audit = _run_tool_round_trips(
-        user, provider_id, model, contextual_messages, effort
+    explore_context_payload = data.get("explore_context")
+    has_explore_context = False
+    if explore_context_payload is not None:
+        if not isinstance(explore_context_payload, dict):
+            raise AIStudioError("The Explore context payload is invalid.")
+        if explore_context_payload:
+            has_explore_context = True
+            context = ContextBuilder.explore(
+                user,
+                chart_id=explore_context_payload.get("chart_id"),
+                datasource_id=explore_context_payload.get("datasource_id"),
+                datasource_type=explore_context_payload.get("datasource_type"),
+                viz_type=explore_context_payload.get("viz_type"),
+                form_data=explore_context_payload.get("form_data"),
+                chart_name=explore_context_payload.get("chart_name"),
+            )
+            contextual_messages.insert(
+                0,
+                {
+                    "role": "system",
+                    "content": (
+                        "You are assisting inside Apache Superset Chart Explore. "
+                        "Use this bounded, current-user-authorized chart and dataset "
+                        "context. Do not claim a mutation occurred; if stage_change "
+                        "is available, propose edits for review.\n"
+                        + json.dumps(context, ensure_ascii=False)
+                    ),
+                },
+            )
+
+    try:
+        masked_messages, mask_stats = guard.mask_messages(contextual_messages, remote=remote)
+    except privacy.PrivacyError as exc:
+        raise _privacy_refusal(exc) from exc
+    if remote and any(isinstance(m.get("content"), list) and any(p.get("type") != "text" for p in m["content"]) for m in masked_messages):
+        raise AIStudioError("Images cannot be sent to a remote provider.")
+
+    session_tokens = _collect_tokens(masked_messages)
+    try:
+        masked_title = guard.mask_text(str(messages[-1].get("content", "AI Studio request")), remote=remote).text
+    except privacy.PrivacyError as exc:
+        raise _privacy_refusal(exc) from exc
+    masked_title = privacy.cap_text(masked_title, 512)
+
+    masked_messages, tool_calls_audit, prefetched, staged_changes = _run_tool_round_trips(
+        user, provider_id, model_name, masked_messages, effort, guard, remote, session_tokens
     )
+
+    request_meta: dict[str, Any] = {
+        "message_count": len(messages),
+        "locality": route["locality"],
+        "masked": mask_stats.counts,
+        "findings": mask_stats.findings,
+        "degraded": mask_stats.degraded,
+    }
+    if has_explore_context:
+        request_meta["context_view"] = "explore"
 
     ai_studio_task = AIStudioTask(
         user_id=user.id,
         dashboard_id=dashboard_id,
-        title=str(messages[-1].get("content", "AI Studio request"))[:512],
+        title=masked_title,
         status="queued",
         provider=provider_id,
-        model=model,
-        request_json=json.dumps({"message_count": len(messages)}),
+        model=model_name,
+        request_json=json.dumps(request_meta),
         tool_calls_json=json.dumps(tool_calls_audit) if tool_calls_audit else None,
         attachment_ids_json=json.dumps(attachment_ids) if attachment_ids else None,
     )
     db.session.add(ai_studio_task)
+    db.session.flush()
+    for staged_change in staged_changes:
+        staged_change.task_id = ai_studio_task.id
     db.session.commit()
 
     gtf_task = execute_ai_studio_chat.schedule(
         str(ai_studio_task.id),
         provider_id,
-        model,
-        contextual_messages,
+        model_name,
+        masked_messages,
         effort,
-        options=TaskOptions(timeout=60),
+        prefetched=prefetched,
+        options=TaskOptions(timeout=180),
     )
     ai_studio_task.gtf_task_uuid = gtf_task.uuid
     db.session.commit()
     return (
         jsonify({"task_id": str(ai_studio_task.id), "gtf_task_uuid": str(gtf_task.uuid)}),
         202,
+    )
+
+
+@blueprint.get("/tasks/<task_id>/answer")
+def task_answer(task_id: str):
+    """The finished answer of one of the caller's own tasks, with tokens restored.
+
+    Restoration happens here, on this machine, for the owner only. The database
+    and the task payload hold the masked answer.
+    """
+    _enabled(); user = _user()
+    row = db.session.get(AIStudioTask, task_id)
+    if row is None or row.user_id != user.id:
+        raise AIStudioError("Task not found.")
+    if row.status != "completed" or not row.result_json:
+        raise AIStudioError("No answer is available yet.")
+    stored = json.loads(row.result_json)
+    guard = runtime.require_guard()
+    return jsonify(
+        {
+            "content": guard.restore(str(stored.get("content") or "")),
+            "usage": stored.get("usage"),
+        }
     )
 
 
@@ -399,7 +699,17 @@ def tasks():
 def changes():
     _enabled(); user = _user()
     rows = db.session.query(AIStudioChangeSet).filter_by(user_id=user.id).order_by(AIStudioChangeSet.created_on.desc()).limit(100).all()
-    return jsonify({"result": [change_to_dict(row) for row in rows]})
+    checkpoints_by_change: dict[Any, AIStudioCheckpoint] = {}
+    if rows:
+        checkpoints = (
+            db.session.query(AIStudioCheckpoint)
+            .filter(AIStudioCheckpoint.change_set_id.in_([row.id for row in rows]))
+            .order_by(AIStudioCheckpoint.created_on.desc())
+            .all()
+        )
+        for cp in checkpoints:
+            checkpoints_by_change.setdefault(cp.change_set_id, cp)
+    return jsonify({"result": [change_to_dict(row, checkpoints_by_change.get(row.id)) for row in rows]})
 
 
 @blueprint.post("/changes")
@@ -416,7 +726,7 @@ def apply_change(change_id: str):
     if not change or change.user_id != user.id:
         raise AIStudioError("Change set not found.")
     checkpoint = ChangeStagingService.apply(user, change)
-    return jsonify({"change": change_to_dict(change), "checkpoint_id": str(checkpoint.id)})
+    return jsonify({"change": change_to_dict(change, checkpoint), "checkpoint_id": str(checkpoint.id)})
 
 
 @blueprint.post("/changes/<change_id>/reject")
@@ -467,6 +777,156 @@ def delete_provider(provider_id: str):
     _enabled(); _user()
     AdminProviderService.delete(provider_id)
     return jsonify({"status": "deleted"})
+
+
+@blueprint.post("/admin/providers/test")
+def test_provider_connection():
+    _enabled(); _user()
+    return jsonify(AdminProviderService.test_connection(request.get_json(silent=True) or {}))
+
+
+@blueprint.post("/admin/providers/models")
+def discover_provider_models():
+    _enabled(); _user()
+    return jsonify(AdminProviderService.discover_models(request.get_json(silent=True) or {}))
+
+
+@blueprint.post("/key-influencers")
+def key_influencers_analysis():
+    _user()
+    from superset.ai_studio.analytics import compute_key_influencers
+
+    payload = request.get_json(silent=True) or {}
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        return jsonify({"message": "Query rows must be a JSON list."}), 400
+    target_metric = str(payload.get("target_metric") or "").strip()
+    factors = payload.get("factor_columns") or []
+    if not isinstance(factors, list):
+        return jsonify({"message": "factor_columns must be a list."}), 400
+    direction = str(payload.get("direction") or "increase").strip().lower()
+    try:
+        result = compute_key_influencers(
+            rows=rows,
+            target_metric=target_metric,
+            factor_columns=[str(col) for col in factors],
+            direction=direction,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify(result)
+
+
+@blueprint.post("/qa/query")
+def qa_visual_query():
+    _user()
+    from superset.ai_studio.qa import run_qa_query
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        datasource_id = int(payload.get("datasource_id"))
+    except (TypeError, ValueError):
+        return jsonify({"message": "A valid datasource_id is required."}), 400
+    datasource_type = str(payload.get("datasource_type") or "table").strip()
+    question = str(payload.get("question") or "")
+    use_ai = bool(payload.get("use_ai", True))
+    filters = payload.get("filters") if isinstance(payload.get("filters"), list) else None
+    result = run_qa_query(
+        datasource_id=datasource_id,
+        datasource_type=datasource_type,
+        question=question,
+        use_ai=use_ai,
+        filters=filters,
+    )
+    return jsonify(result)
+
+
+@blueprint.post("/scripts/execute")
+def execute_script_visual():
+    user = _user()
+    if not current_app.config.get("SCRIPT_VISUALS_ENABLED", False):
+        raise AIStudioError("Script Visuals are disabled by an administrator.")
+    if security_manager.is_guest_user():
+        raise AIStudioError("Guest users cannot execute custom scripts.")
+
+    from superset.ai_studio.script_runner import ScriptValidationError, run_script_in_sandbox
+    from superset.models.slice import Slice
+
+    payload = request.get_json(silent=True) or {}
+    language = str(payload.get("language") or "python").strip().lower()
+    client_code = str(payload.get("code") or "")
+
+    raw_slice_id = payload.get("slice_id")
+    slice_id: int | None = None
+    if raw_slice_id not in (None, ""):
+        try:
+            slice_id = int(raw_slice_id)
+        except (TypeError, ValueError):
+            return jsonify({"message": "Invalid slice_id."}), 400
+
+    # In Superset 6.x, Gamma holds ownership-scoped can_write:Chart without
+    # Dataset write access; require Chart+Dataset write for ad-hoc authoring and
+    # enforce resource editorship on saved slices.
+    can_author_scripts = bool(
+        security_manager.is_admin()
+        or (
+            security_manager.can_access("can_write", "Chart")
+            and security_manager.can_access("can_write", "Dataset")
+        )
+    )
+
+    can_edit_scripts = can_author_scripts
+    code_to_run = client_code
+    if slice_id is not None:
+        chart = db.session.get(Slice, slice_id)
+        if not chart or not security_manager.can_access_chart(chart):
+            raise AIStudioError("You do not have access to this chart.")
+        can_edit_scripts = bool(
+            can_author_scripts
+            or (
+                security_manager.can_access("can_write", "Chart")
+                and security_manager.is_editor(chart)
+            )
+        )
+        saved_params: dict[str, Any] = {}
+        try:
+            saved_params = json.loads(chart.params or "{}")
+        except ValueError:
+            saved_params = {}
+        saved_code = str(saved_params.get("script_code") or "")
+        if not can_edit_scripts:
+            if not saved_code.strip():
+                raise AIStudioError("Saved chart has no authorized script to execute.")
+            if client_code.strip() and client_code.strip() != saved_code.strip():
+                raise AIStudioError(
+                    "Chart write permission is required to execute modified script code."
+                )
+            code_to_run = saved_code
+    elif not can_edit_scripts:
+        raise AIStudioError(
+            "Chart write permission is required to execute ad-hoc scripts."
+        )
+
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        return jsonify({"message": "Chart data rows must be a JSON list."}), 400
+
+    width = max(240, min(int(payload.get("width") or 720), 1600))
+    height = max(180, min(int(payload.get("height") or 440), 1000))
+    dark = bool(payload.get("dark", False))
+
+    try:
+        outcome = run_script_in_sandbox(
+            language=language,
+            code=code_to_run,
+            rows=rows,
+            width=width,
+            height=height,
+            dark=dark,
+        )
+    except ScriptValidationError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({**outcome, "can_edit": can_edit_scripts, "user": getattr(user, "username", "")})
 
 
 def register_ai_studio(app) -> None:

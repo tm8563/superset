@@ -46,7 +46,18 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _safe_message(message: str) -> str:
+    """Masked, capped text for an error. Without a guard, a fixed message is stored."""
+    from superset.ai_studio import runtime
+
+    guard = runtime.get_guard()
+    if guard is None:
+        return "AI Studio could not complete this request."
+    return guard.safe_error_text(message)
+
+
 def _fail(ai_studio_task: AIStudioTask, message: str) -> None:
+    message = _safe_message(message)
     ai_studio_task.status = "failed"
     ai_studio_task.error_message = message
     ai_studio_task.completed_on = _utcnow()
@@ -65,6 +76,7 @@ def execute_ai_studio_chat(
     model: str | None,
     messages: list[dict[str, Any]],
     effort: str | None,
+    prefetched: dict[str, Any] | None = None,
 ) -> None:
     """Run the final, already-context-resolved provider call for one chat."""
     ai_studio_task = db.session.get(AIStudioTask, ai_studio_task_id)
@@ -93,25 +105,58 @@ def execute_ai_studio_chat(
         ai_studio_task.completed_on = _utcnow()
         db.session.commit()
 
-    try:
-        result: dict[str, Any] = ProviderRegistry.chat(
-            provider_id, model, messages, effort=effort
-        )
-    except AIStudioError as exc:
-        _fail(ai_studio_task, str(exc))
-        return
-    except Exception:  # noqa: BLE001 - never leak an internal trace to the caller
-        logger.exception(
-            "Unhandled AI Studio chat failure for task %s", ai_studio_task_id
-        )
+    is_prefetched = isinstance(prefetched, dict) and bool(prefetched.get("content"))
+    if is_prefetched:
+        result: dict[str, Any] = {
+            "content": prefetched["content"],
+            "usage": prefetched.get("usage"),
+            "provider": provider_id,
+            "model": prefetched.get("model") or model,
+        }
+    else:
+        try:
+            result = ProviderRegistry.chat(
+                provider_id, model, messages, effort=effort
+            )
+        except AIStudioError as exc:
+            _fail(ai_studio_task, str(exc))
+            return
+        except Exception:  # noqa: BLE001 - never leak an internal trace to the caller
+            logger.exception(
+                "Unhandled AI Studio chat failure for task %s", ai_studio_task_id
+            )
+            _fail(ai_studio_task, "AI Studio could not complete this request.")
+            return
+
+    # The answer is stored and returned masked. The browser gets the restored
+    # text from the owner-checked endpoint GET /api/v1/ai-studio/tasks/<id>/answer.
+    from superset.ai_studio import runtime
+    from superset.ai_studio.services import ProviderRegistry as _Routes
+
+    guard = runtime.get_guard()
+    if guard is None:
         _fail(ai_studio_task, "AI Studio could not complete this request.")
         return
-
+    if is_prefetched:
+        content = str(result.get("content") or "")
+    else:
+        try:
+            remote = _Routes.route(provider_id, model)["locality"] != "local"
+            content = guard.mask_text(str(result.get("content") or ""), remote=remote).text
+        except Exception:  # noqa: BLE001 - any failure here must not store a raw answer
+            logger.exception("AI Studio could not mask the answer for task %s", ai_studio_task_id)
+            _fail(ai_studio_task, "AI Studio could not complete this request.")
+            return
     ai_studio_task.status = "completed"
-    # Small audit trail only (usage, not the full message) -- the message
-    # itself lives in the GTF task's payload below, which is what the
-    # browser actually reads back.
-    ai_studio_task.result_json = json.dumps({"usage": result.get("usage")})
+    ai_studio_task.result_json = json.dumps({"usage": result.get("usage"), "content": content})
     ai_studio_task.completed_on = _utcnow()
     db.session.commit()
-    ctx.update_task(payload=result, immediate=True)
+    ctx.update_task(
+        payload={
+            "content": content,
+            "usage": result.get("usage"),
+            "provider": provider_id,
+            "model": result.get("model"),
+        },
+        immediate=True,
+    )
