@@ -26,7 +26,7 @@ import {
   useMemo,
   useEffect,
 } from 'react';
-import { safeHtmlSpan } from '@superset-ui/core';
+import { CellTipLine, safeHtmlSpan, useCellTip } from '@superset-ui/core';
 import { t } from '@apache-superset/core/translation';
 import { supersetTheme } from '@apache-superset/core/theme';
 import PropTypes from 'prop-types';
@@ -94,6 +94,8 @@ interface TableOptions {
   cellBackgroundColor?: string;
   cellTextColor?: string;
   activeHeaderBackgroundColor?: string;
+  /** HSC customization: add shares of the row and column totals to the cell hover card. */
+  tooltipShares?: boolean;
 }
 
 interface SubtotalDisplay {
@@ -166,27 +168,18 @@ const parseLabel = (value: unknown): string | number => {
 const NO_COLLAPSIBLE_PREFIXES: ReadonlySet<string> = new Set();
 
 /**
- * HSC customization: hover card for pivot cells, like the one the bar and pie
- * charts show. Upstream has none. The card is ONE element appended to
- * `document.body` and updated through the DOM, deliberately not React state: a
- * pivot can have tens of thousands of cells, and a state update per mouse move
- * would re-render the whole table. It is rebuilt only when the pointer enters
- * another cell, and hidden on leave, on scroll and on unmount.
+ * HSC customization: the card for pivot cells, like the one the bar and pie
+ * charts show. Upstream has none. What the card says is built here; the card
+ * itself (one element on `document.body`, shown on hover and pinned on click)
+ * is `useCellTip` in `@superset-ui/core`, shared by all the table charts.
  */
-const CELL_TIP_CLASS = 'hsc-pivot-tooltip';
-const CELL_TIP_OFFSET = 14;
-const CELL_TIP_EDGE = 4;
-
-interface CellTipLine {
-  label: string;
-  value: string;
-}
-
 export interface CellTipContent {
   /** One line per row dimension, then per column dimension. */
   dimensions: CellTipLine[];
   /** The bold metric line; null for an empty cell. */
   metric: CellTipLine | null;
+  /** Shares of the totals, below the metric line; empty unless the chart asks for them. */
+  shares: CellTipLine[];
 }
 
 interface CellTipInput {
@@ -204,6 +197,8 @@ interface CellTipInput {
   cellText: string;
   /** The pseudo-dimension that carries the metric names. */
   metricKey: string;
+  /** Lines from `computeCellShares`, added below the metric line. */
+  shares?: CellTipLine[];
 }
 
 /**
@@ -223,6 +218,7 @@ export function buildCellTipContent({
   dateFormatters,
   cellText,
   metricKey,
+  shares = [],
 }: CellTipInput): CellTipContent {
   const dimensions: CellTipLine[] = [];
   const found: { metricName: string | null } = { metricName: null };
@@ -247,110 +243,92 @@ export function buildCellTipContent({
   addLines(colAttrs, colKey);
 
   if (cellText === '') {
-    return { dimensions, metric: null };
+    return { dimensions, metric: null, shares: [] };
   }
   const label =
     found.metricName ?? (isTotalColumn || isTotalRow ? t('Total') : '');
-  return { dimensions, metric: { label, value: cellText } };
+  return { dimensions, metric: { label, value: cellText }, shares };
 }
 
-/** The nearest ancestor background that is not transparent, if any. */
-function solidBackground(el: Element | null): string | null {
-  let node = el;
-  while (node) {
-    const bg = window.getComputedStyle(node).backgroundColor;
-    if (bg && bg !== 'transparent' && !/,\s*0\)$/.test(bg)) {
-      return bg;
-    }
-    node = node.parentElement;
+interface CellShareInput {
+  /** The cell's aggregated value. */
+  value: unknown;
+  /** The total of the cell's row (the Total column). */
+  rowTotal: unknown;
+  /** The total of the cell's column (the bottom totals row). */
+  colTotal: unknown;
+  grandTotal: unknown;
+  isTotalColumn: boolean;
+  isTotalRow: boolean;
+}
+
+const toFiniteNumber = (value: unknown): number | null => {
+  const number =
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof number === 'number' && Number.isFinite(number) ? number : null;
+};
+
+/**
+ * Shares for the hover card: a value cell against its row total and its column
+ * total, a total cell against the grand total. A missing, non-numeric or zero
+ * total gives no line, and the grand total gives none (it is all of itself). The
+ * totals are values the database computed, so the shares only mean something for
+ * additive metrics; the chart setting that turns them on says so.
+ */
+export function computeCellShares({
+  value,
+  rowTotal,
+  colTotal,
+  grandTotal,
+  isTotalColumn,
+  isTotalRow,
+}: CellShareInput): CellTipLine[] {
+  const part = toFiniteNumber(value);
+  if (part === null || (isTotalColumn && isTotalRow)) {
+    return [];
   }
-  return null;
-}
-
-function ensureCellTip(): HTMLDivElement {
-  const existing = document.querySelector<HTMLDivElement>(`.${CELL_TIP_CLASS}`);
-  if (existing) {
-    return existing;
-  }
-  const el = document.createElement('div');
-  el.className = CELL_TIP_CLASS;
-  el.setAttribute('role', 'tooltip');
-  Object.assign(el.style, {
-    position: 'fixed',
-    zIndex: '10000',
-    display: 'none',
-    pointerEvents: 'none',
-    maxWidth: '360px',
-    padding: '8px 12px',
-    borderRadius: `${supersetTheme.borderRadius}px`,
-    border: '1px solid rgba(128, 128, 128, 0.35)',
-    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
-    fontSize: '12px',
-    lineHeight: '1.6',
-  });
-  document.body.appendChild(el);
-  return el;
-}
-
-function hideCellTip() {
-  const el = document.querySelector<HTMLDivElement>(`.${CELL_TIP_CLASS}`);
-  if (el) {
-    el.style.display = 'none';
-  }
-}
-
-/** Text and background follow the table, so the card reads in any theme. */
-function fillCellTip(
-  el: HTMLDivElement,
-  content: CellTipContent,
-  table: Element,
-) {
-  el.style.color = window.getComputedStyle(table).color || '';
-  el.style.background =
-    solidBackground(table) ?? supersetTheme.colorBgElevated ?? '';
-  el.textContent = '';
-  const addLine = (line: CellTipLine, bold: boolean) => {
-    const row = document.createElement('div');
-    if (line.label) {
-      const label = document.createElement('span');
-      label.textContent = `${line.label}: `;
-      label.style.opacity = '0.7';
-      row.appendChild(label);
+  const lines: CellTipLine[] = [];
+  const add = (label: string, whole: unknown) => {
+    const total = toFiniteNumber(whole);
+    if (total !== null && total !== 0) {
+      lines.push({ label, value: `${((part / total) * 100).toFixed(1)} %` });
     }
-    const value = document.createElement('span');
-    value.textContent = line.value;
-    if (bold) {
-      value.style.fontWeight = 'bold';
-    }
-    row.appendChild(value);
-    el.appendChild(row);
   };
-  content.dimensions.forEach(line => addLine(line, false));
-  if (content.metric) {
-    if (content.dimensions.length > 0) {
-      const rule = document.createElement('div');
-      rule.style.borderTop = '1px solid rgba(128, 128, 128, 0.35)';
-      rule.style.margin = '4px 0';
-      el.appendChild(rule);
-    }
-    addLine(content.metric, true);
+  if (isTotalColumn || isTotalRow) {
+    add(t('Share of grand total'), grandTotal);
+  } else {
+    add(t('Share of row total'), rowTotal);
+    add(t('Share of column total'), colTotal);
   }
+  return lines;
 }
 
-/** Follows the pointer, flipped to the other side when it would leave the window. */
-function moveCellTip(el: HTMLDivElement, clientX: number, clientY: number) {
-  el.style.display = 'block';
-  const { offsetWidth: width, offsetHeight: height } = el;
-  let left = clientX + CELL_TIP_OFFSET;
-  let top = clientY + CELL_TIP_OFFSET;
-  if (left + width > window.innerWidth - CELL_TIP_EDGE) {
-    left = Math.max(CELL_TIP_EDGE, clientX - CELL_TIP_OFFSET - width);
-  }
-  if (top + height > window.innerHeight - CELL_TIP_EDGE) {
-    top = Math.max(CELL_TIP_EDGE, clientY - CELL_TIP_OFFSET - height);
-  }
-  el.style.left = `${left}px`;
-  el.style.top = `${top}px`;
+/**
+ * Whether the pivot holds at most one metric. With several, the totals the plugin
+ * mirrors for the metric axis are not defined across metrics, so no share is shown.
+ */
+function hasSingleMetric(
+  rowAttrs: string[],
+  colAttrs: string[],
+  rowKeys: string[][],
+  colKeys: string[][],
+  metricKey: string,
+): boolean {
+  const names = new Set<string>();
+  [
+    [rowAttrs, rowKeys],
+    [colAttrs, colKeys],
+  ].forEach(([attrs, keys]) => {
+    const idx = (attrs as string[]).indexOf(metricKey);
+    if (idx >= 0) {
+      (keys as string[][]).forEach(key => {
+        if (key.length > idx) {
+          names.add(key[idx]);
+        }
+      });
+    }
+  });
+  return names.size <= 1;
 }
 
 /**
@@ -597,22 +575,6 @@ export function TableRenderer(props: TableRendererProps) {
   }, [collapseRowsByDefault]);
 
   const sortCacheRef = useRef(new Map<string, string[][]>());
-
-  // HSC customization: the cell the hover card currently describes.
-  const cellTipTargetRef = useRef<Element | null>(null);
-  const hideTip = useCallback(() => {
-    cellTipTargetRef.current = null;
-    hideCellTip();
-  }, []);
-  // A scrolled cell moves under a still pointer without any mouse event, so
-  // the card would describe a cell the pointer no longer rests on.
-  useEffect(() => {
-    window.addEventListener('scroll', hideTip, true);
-    return () => {
-      window.removeEventListener('scroll', hideTip, true);
-      hideTip();
-    };
-  }, [hideTip]);
 
   const clickHandler = useCallback(
     (
@@ -1863,36 +1825,50 @@ export function TableRenderer(props: TableRendererProps) {
     ],
   );
 
-  const handleCellTipMove = (e: MouseEvent<HTMLTableElement>) => {
-    const cell = (e.target as Element).closest('td[data-pvt-ri]');
-    if (!cell) {
-      hideTip();
-      return;
-    }
-    if (cell !== cellTipTargetRef.current) {
-      cellTipTargetRef.current = cell;
+  // HSC customization: what the shared card says for a value or total cell.
+  const cellTip = useCellTip({
+    cellSelector: 'td[data-pvt-ri]',
+    getContent: cell => {
       // -1 marks the totals: the row-total column (ci) and the bottom row (ri).
       const rowIdx = Number(cell.getAttribute('data-pvt-ri'));
       const colIdx = Number(cell.getAttribute('data-pvt-ci'));
-      fillCellTip(
-        ensureCellTip(),
-        buildCellTipContent({
+      const rowKey = rowIdx >= 0 ? (visibleRowKeys[rowIdx] ?? []) : [];
+      const colKey = colIdx >= 0 ? (visibleColKeys[colIdx] ?? []) : [];
+      const metricKey = t('Metric');
+      const { pivotData } = pivotSettings;
+      const shares =
+        tableOptions.tooltipShares &&
+        hasSingleMetric(
           rowAttrs,
           colAttrs,
-          rowKey: rowIdx >= 0 ? (visibleRowKeys[rowIdx] ?? []) : [],
-          colKey: colIdx >= 0 ? (visibleColKeys[colIdx] ?? []) : [],
-          isTotalColumn: colIdx < 0,
-          isTotalRow: rowIdx < 0,
-          namesMapping: namesMappingProp || {},
-          dateFormatters: tableOptions.dateFormatters,
-          cellText: (cell.textContent || '').trim(),
-          metricKey: t('Metric'),
-        }),
-        e.currentTarget,
-      );
-    }
-    moveCellTip(ensureCellTip(), e.clientX, e.clientY);
-  };
+          visibleRowKeys,
+          visibleColKeys,
+          metricKey,
+        )
+          ? computeCellShares({
+              value: pivotData.getAggregator(rowKey, colKey).value(),
+              rowTotal: pivotData.getAggregator(rowKey, []).value(),
+              colTotal: pivotData.getAggregator([], colKey).value(),
+              grandTotal: pivotData.getAggregator([], []).value(),
+              isTotalColumn: colIdx < 0,
+              isTotalRow: rowIdx < 0,
+            })
+          : [];
+      return buildCellTipContent({
+        rowAttrs,
+        colAttrs,
+        rowKey,
+        colKey,
+        isTotalColumn: colIdx < 0,
+        isTotalRow: rowIdx < 0,
+        namesMapping: namesMappingProp || {},
+        dateFormatters: tableOptions.dateFormatters,
+        cellText: (cell.textContent || '').trim(),
+        metricKey,
+        shares,
+      });
+    },
+  });
 
   return (
     <Styles
@@ -1902,8 +1878,9 @@ export function TableRenderer(props: TableRendererProps) {
       <table
         className="pvtTable"
         role="grid"
-        onMouseMove={handleCellTipMove}
-        onMouseLeave={hideTip}
+        onMouseMove={cellTip.onMouseMove}
+        onMouseLeave={cellTip.onMouseLeave}
+        onClickCapture={cellTip.onClickCapture}
       >
         <thead>
           {colAttrs.map((c: string, j: number) =>

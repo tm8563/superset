@@ -30,7 +30,11 @@ import React, {
 } from 'react';
 import { SupersetTheme, styled } from '@apache-superset/core/theme';
 import { t } from '@apache-superset/core/translation';
-import { DataRecord } from '@superset-ui/core';
+import {
+  DataRecord,
+  buildRowCellTipContent,
+  useCellTip,
+} from '@superset-ui/core';
 import {
   EnterpriseTableTransformedProps,
   ColumnSortItem,
@@ -43,6 +47,30 @@ import {
 } from './types';
 import { applyTableCalculations } from './tableCalculations';
 import { computeHeatMapColor } from './colorScales';
+
+/** The text a cell shows for a value: '-' when empty, calculated numbers rounded. */
+export function formatEnterpriseCellValue(
+  col: EnterpriseTableColumn,
+  val: unknown,
+): string {
+  if (val === null || val === undefined) {
+    return '-';
+  }
+  if (col.isCalculated && typeof val === 'number') {
+    if (
+      col.calculationType === 'percent_of_total' ||
+      col.calculationType === 'percent_difference_from' ||
+      col.calculationType === 'percentile'
+    ) {
+      return `${val.toFixed(2)}%`;
+    }
+    if (col.calculationType === 'rank') {
+      return String(Math.round(val));
+    }
+    return Number.isInteger(val) ? String(val) : val.toFixed(2);
+  }
+  return String(val);
+}
 
 // ============================================================================
 // STYLED COMPONENTS
@@ -1131,6 +1159,29 @@ export const EnterpriseTableChart: React.FC<EnterpriseTableTransformedProps> = (
     setCurrentPage(0);
   }, []);
 
+  // HSC customization: the card for a cell (shown on hover, pinned on click),
+  // shared with the other table charts.
+  const cellTip = useCellTip({
+    cellSelector: 'td[data-tip-ri]',
+    getContent: cell => {
+      const row = displayedData[Number(cell.getAttribute('data-tip-ri'))];
+      if (!row) {
+        return null;
+      }
+      return buildRowCellTipContent(
+        orderedColumns.map(col => {
+          const text = formatEnterpriseCellValue(col, row[col.key]);
+          return {
+            label: col.label,
+            value: text === '-' ? '' : text,
+            isMetric: Boolean(col.isMetric),
+          };
+        }),
+        Number(cell.getAttribute('data-tip-ci')),
+      );
+    },
+  });
+
   // --- 9. Render Guards ---
   if (errorMessage) {
     return (
@@ -1234,6 +1285,9 @@ export const EnterpriseTableChart: React.FC<EnterpriseTableTransformedProps> = (
       <TableWrapper
         ref={tableWrapperRef}
         onScroll={handleScroll}
+        onMouseMove={cellTip.onMouseMove}
+        onMouseLeave={cellTip.onMouseLeave}
+        onClickCapture={cellTip.onClickCapture}
         data-test="enterprise-table-grid"
       >
         <StyledTable>
@@ -1506,7 +1560,7 @@ export const EnterpriseTableChart: React.FC<EnterpriseTableTransformedProps> = (
                   height={virtualRowHeight}
                   data-test={`row-${rowIndex}`}
                 >
-                  {orderedColumns.map(col => {
+                  {orderedColumns.map((col, colIndex) => {
                     const val = row[col.key];
                     const colWidth = columnWidths[col.key];
                     const pin = columnPinning[col.key] || 'none';
@@ -1565,26 +1619,7 @@ export const EnterpriseTableChart: React.FC<EnterpriseTableTransformedProps> = (
                     const isLink = enableHyperlinks && typeof val === 'string' && isSafeUrl(val);
 
                     // Value formatting for calculated and raw numbers
-                    let displayVal = '-';
-                    if (val !== null && val !== undefined) {
-                      if (col.isCalculated && isNum) {
-                        if (
-                          col.calculationType === 'percent_of_total' ||
-                          col.calculationType === 'percent_difference_from' ||
-                          col.calculationType === 'percentile'
-                        ) {
-                          displayVal = `${(val as number).toFixed(2)}%`;
-                        } else if (col.calculationType === 'rank') {
-                          displayVal = String(Math.round(val as number));
-                        } else {
-                          displayVal = Number.isInteger(val as number)
-                            ? String(val)
-                            : (val as number).toFixed(2);
-                        }
-                      } else {
-                        displayVal = String(val);
-                      }
-                    }
+                    const displayVal = formatEnterpriseCellValue(col, val);
 
                     return (
                       <Cell
@@ -1600,6 +1635,8 @@ export const EnterpriseTableChart: React.FC<EnterpriseTableTransformedProps> = (
                         heatMapBg={heatMapBg}
                         heatMapTextColor={heatMapTextColor}
                         data-test={`cell-${col.key}-${rowIndex}`}
+                        data-tip-ri={index}
+                        data-tip-ci={colIndex}
                       >
                         {isLink ? (
                           <SafeLink

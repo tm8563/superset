@@ -24,6 +24,7 @@ import { supersetTheme, ThemeProvider } from '@apache-superset/core/theme';
 import { getTimeFormatter } from '@superset-ui/core';
 import {
   buildCellTipContent,
+  computeCellShares,
   TableRenderer,
 } from '../../src/react-pivottable/TableRenderers';
 import {
@@ -1746,9 +1747,15 @@ test('TableRenderer keeps each metric aggregation on its own formatter', () => {
   expect(grandTotalCells[0]).toHaveTextContent('3.000 r');
 });
 
-// HSC customization: the hover card for pivot cells.
+// HSC customization: the card for pivot cells (shown on hover, pinned on click).
 const getCellTip = () =>
   document.querySelector<HTMLElement>('.hsc-pivot-tooltip');
+// The lines sit in the card's shadow root, next to the close button of a
+// pinned card, so the page's styles and text searches do not reach them.
+const getCellTipBody = () =>
+  getCellTip()?.shadowRoot?.querySelector<HTMLElement>(
+    '.hsc-cell-tooltip-body',
+  ) as HTMLElement;
 
 afterEach(() => {
   getCellTip()?.remove();
@@ -1768,14 +1775,15 @@ test('TableRenderer hover card lists the dimensions, then the cell value in bold
 
   const tip = getCellTip() as HTMLElement;
   expect(tip).toHaveStyle({ display: 'block', pointerEvents: 'none' });
-  const lines = Array.from(tip.children).map(line => line.textContent);
+  const body = getCellTipBody();
+  const lines = Array.from(body.children).map(line => line.textContent);
   expect(lines[0]).toBe('Colour: blue');
   expect(lines[1]).toBe('shape: circle');
   // after the rule: the value, which is the cell's own formatted text
-  const metricLine = tip.lastElementChild as HTMLElement;
+  const metricLine = body.lastElementChild as HTMLElement;
   expect(metricLine).toHaveTextContent(cell.textContent as string);
   expect(metricLine.lastElementChild).toHaveStyle({ fontWeight: 'bold' });
-  expect(tip.querySelectorAll('div[style*="border-top"]')).toHaveLength(1);
+  expect(body.querySelectorAll('div[style*="border-top"]')).toHaveLength(1);
 });
 
 test('TableRenderer hover card takes the metric name from the Metric key, mapped to its verbose name', () => {
@@ -1796,11 +1804,11 @@ test('TableRenderer hover card takes the metric name from the Metric key, mapped
     clientY: 5,
   });
 
-  const tip = getCellTip() as HTMLElement;
+  const tip = getCellTipBody();
   expect(tip).toHaveTextContent('color: blue');
   // Metric is not a dimension line: it names the bold line instead
   expect(tip).not.toHaveTextContent('Metric:');
-  expect(tip.lastElementChild).toHaveTextContent('Revenue: 5');
+  expect(getCellTipBody().lastElementChild).toHaveTextContent('Revenue: 5');
 });
 
 test('TableRenderer hover card says Total for the row-total column and shows no value for an empty cell', () => {
@@ -1819,10 +1827,10 @@ test('TableRenderer hover card says Total for the row-total column and shows no 
     'td.pvtTotal:not(.pvtRowTotal)',
   ) as HTMLElement;
   fireEvent.mouseMove(rowTotal, { clientX: 5, clientY: 5 });
-  const tip = getCellTip() as HTMLElement;
+  const tip = getCellTipBody();
   expect(tip).toHaveTextContent('color: blue');
   expect(tip).not.toHaveTextContent('shape:');
-  expect(tip.lastElementChild).toHaveTextContent(/^Total: /);
+  expect(getCellTipBody().lastElementChild).toHaveTextContent(/^Total: /);
 
   const empty = container.querySelector('td.pvtValEmpty') as HTMLElement;
   fireEvent.mouseMove(empty, { clientX: 5, clientY: 5 });
@@ -1844,7 +1852,7 @@ test('TableRenderer hover card formats temporal values with the column date form
     clientX: 5,
     clientY: 5,
   });
-  expect(getCellTip()).toHaveTextContent('shape: fmt:circle');
+  expect(getCellTipBody()).toHaveTextContent('shape: fmt:circle');
 });
 
 test('TableRenderer hover card hides on leaving the table, over a header and on scroll', () => {
@@ -1877,14 +1885,94 @@ test('TableRenderer hover card keeps one element and rebuilds it only for a new 
 
   fireEvent.mouseMove(first, { clientX: 5, clientY: 5 });
   const tip = getCellTip() as HTMLElement;
-  const before = tip.firstElementChild;
+  const body = getCellTipBody();
+  const before = body.firstElementChild;
   fireEvent.mouseMove(first, { clientX: 9, clientY: 9 });
-  expect(tip.firstElementChild).toBe(before);
+  expect(body.firstElementChild).toBe(before);
   expect(tip).toHaveStyle({ left: '23px', top: '23px' });
 
   fireEvent.mouseMove(second, { clientX: 9, clientY: 9 });
-  expect(tip.firstElementChild).not.toBe(before);
+  expect(body.firstElementChild).not.toBe(before);
   expect(document.querySelectorAll('.hsc-pivot-tooltip')).toHaveLength(1);
+});
+
+test('TableRenderer card is pinned by a click and stays while the pointer moves away', () => {
+  const props = buildDefaultProps({ vals: ['value'], aggregatorName: 'Sum' });
+  const { container } = renderWithTheme(<TableRenderer {...props} />);
+  const [first, second] = Array.from(container.querySelectorAll('td.pvtVal'));
+
+  fireEvent.click(first, { clientX: 40, clientY: 50 });
+  const tip = getCellTip() as HTMLElement;
+  expect(tip).toHaveStyle({ display: 'block', pointerEvents: 'auto' });
+  expect(tip).toHaveAttribute('data-pinned', 'true');
+  expect(tip).toHaveStyle({ left: '54px', top: '64px' });
+  const pinnedText = getCellTipBody().textContent;
+
+  // moving to another cell, leaving the table: the pinned card is untouched
+  fireEvent.mouseMove(second, { clientX: 200, clientY: 200 });
+  fireEvent.mouseLeave(screen.getByRole('grid'));
+  expect(tip).toHaveStyle({ display: 'block', left: '54px', top: '64px' });
+  expect(getCellTipBody().textContent).toBe(pinnedText);
+
+  // a click on another cell moves the pin there
+  fireEvent.click(second, { clientX: 10, clientY: 10 });
+  expect(tip).toHaveAttribute('data-pinned', 'true');
+  expect(getCellTipBody().textContent).not.toBe(pinnedText);
+});
+
+test('TableRenderer pinned card closes on a second click, Escape, the close button and a click elsewhere', () => {
+  jest.useFakeTimers();
+  try {
+    const props = buildDefaultProps({ vals: ['value'], aggregatorName: 'Sum' });
+    const { container } = renderWithTheme(<TableRenderer {...props} />);
+    const cell = container.querySelector('td.pvtVal') as HTMLElement;
+    const tip = () => getCellTip() as HTMLElement;
+
+    fireEvent.click(cell, { clientX: 5, clientY: 5 });
+    jest.runAllTimers();
+    expect(tip()).toHaveStyle({ display: 'block' });
+    // the same cell again lets go of it, and hovering works again
+    fireEvent.click(cell, { clientX: 5, clientY: 5 });
+    jest.runAllTimers();
+    expect(tip()).toHaveStyle({ display: 'none' });
+    expect(tip()).not.toHaveAttribute('data-pinned');
+    fireEvent.mouseMove(cell, { clientX: 5, clientY: 5 });
+    expect(tip()).toHaveStyle({ display: 'block', pointerEvents: 'none' });
+
+    fireEvent.click(cell, { clientX: 5, clientY: 5 });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(tip()).toHaveStyle({ display: 'none' });
+
+    fireEvent.click(cell, { clientX: 5, clientY: 5 });
+    fireEvent.click(
+      tip().shadowRoot?.querySelector('.hsc-cell-tooltip-close') as HTMLElement,
+    );
+    expect(tip()).toHaveStyle({ display: 'none' });
+
+    fireEvent.click(cell, { clientX: 5, clientY: 5 });
+    // a click inside the card keeps it; one on the page closes it
+    fireEvent.click(getCellTipBody());
+    jest.runAllTimers();
+    expect(tip()).toHaveStyle({ display: 'block' });
+    fireEvent.click(document.body);
+    jest.runAllTimers();
+    expect(tip()).toHaveStyle({ display: 'none' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('TableRenderer pinned card is removed with the chart', () => {
+  const props = buildDefaultProps({ vals: ['value'], aggregatorName: 'Sum' });
+  const { container, unmount } = renderWithTheme(<TableRenderer {...props} />);
+  fireEvent.click(container.querySelector('td.pvtVal') as HTMLElement, {
+    clientX: 5,
+    clientY: 5,
+  });
+  expect(getCellTip()).toHaveStyle({ display: 'block' });
+  unmount();
+  expect(getCellTip()).toHaveStyle({ display: 'none' });
+  expect(getCellTip()).not.toHaveAttribute('data-pinned');
 });
 
 test('buildCellTipContent lists only the dimensions a subtotal row has', () => {
@@ -1901,4 +1989,160 @@ test('buildCellTipContent lists only the dimensions a subtotal row has', () => {
   });
   expect(content.dimensions).toEqual([{ label: 'region', value: 'north' }]);
   expect(content.metric).toEqual({ label: 'Hours (H)', value: '12.5' });
+});
+
+// HSC customization: shares of the totals in the hover card (opt-in chart setting).
+test('computeCellShares gives the share of the row and column totals for a value cell', () => {
+  const lines = computeCellShares({
+    value: 25,
+    rowTotal: 100,
+    colTotal: 50,
+    grandTotal: 200,
+    isTotalColumn: false,
+    isTotalRow: false,
+  });
+  expect(lines).toEqual([
+    { label: 'Share of row total', value: '25.0 %' },
+    { label: 'Share of column total', value: '50.0 %' },
+  ]);
+});
+
+test('computeCellShares skips totals that are missing, zero or not numbers', () => {
+  const base = {
+    value: 5,
+    rowTotal: 10,
+    colTotal: 10,
+    grandTotal: 10,
+    isTotalColumn: false,
+    isTotalRow: false,
+  };
+  expect(computeCellShares({ ...base, rowTotal: null })).toHaveLength(1);
+  expect(computeCellShares({ ...base, colTotal: 0 })).toHaveLength(1);
+  expect(computeCellShares({ ...base, rowTotal: 'n/a' })).toHaveLength(1);
+  expect(computeCellShares({ ...base, value: null })).toEqual([]);
+  // numeric strings are numbers the database sent as text
+  expect(computeCellShares({ ...base, value: '5', rowTotal: '20' })[0]).toEqual(
+    { label: 'Share of row total', value: '25.0 %' },
+  );
+});
+
+test('computeCellShares compares a total cell with the grand total and gives nothing for the grand total', () => {
+  const total = {
+    value: 50,
+    rowTotal: 50,
+    colTotal: null,
+    grandTotal: 200,
+  };
+  expect(
+    computeCellShares({ ...total, isTotalColumn: true, isTotalRow: false }),
+  ).toEqual([{ label: 'Share of grand total', value: '25.0 %' }]);
+  expect(
+    computeCellShares({ ...total, isTotalColumn: false, isTotalRow: true }),
+  ).toEqual([{ label: 'Share of grand total', value: '25.0 %' }]);
+  expect(
+    computeCellShares({ ...total, isTotalColumn: true, isTotalRow: true }),
+  ).toEqual([]);
+});
+
+test('TableRenderer hover card adds the shares only when the chart setting is on', () => {
+  const withShares = buildDefaultProps({
+    data: TAGGED_COUNT_DATA,
+    vals: ['value'],
+    tableOptions: { rowTotals: true, colTotals: true, tooltipShares: true },
+  });
+  const { container, unmount } = renderWithTheme(
+    <TableRenderer {...withShares} />,
+  );
+  fireEvent.mouseMove(container.querySelector('td.pvtVal') as HTMLElement, {
+    clientX: 5,
+    clientY: 5,
+  });
+  // blue-circle is 1 of its row total 2 and of its column total 2
+  const tip = getCellTipBody();
+  expect(tip).toHaveTextContent('Share of row total: 50.0 %');
+  expect(tip).toHaveTextContent('Share of column total: 50.0 %');
+  // the shares come after the bold value line
+  expect(tip.lastElementChild).toHaveTextContent('Share of column total');
+  unmount();
+  getCellTip()?.remove();
+
+  const withoutShares = buildDefaultProps({
+    data: TAGGED_COUNT_DATA,
+    vals: ['value'],
+    tableOptions: { rowTotals: true, colTotals: true },
+  });
+  const second = renderWithTheme(<TableRenderer {...withoutShares} />);
+  fireEvent.mouseMove(
+    second.container.querySelector('td.pvtVal') as HTMLElement,
+    { clientX: 5, clientY: 5 },
+  );
+  expect(getCellTipBody()).not.toHaveTextContent('Share of');
+});
+
+test('TableRenderer hover card compares a row-total cell with the grand total', () => {
+  const props = buildDefaultProps({
+    data: TAGGED_COUNT_DATA,
+    vals: ['value'],
+    tableOptions: { rowTotals: true, colTotals: true, tooltipShares: true },
+  });
+  const { container } = renderWithTheme(<TableRenderer {...props} />);
+  fireEvent.mouseMove(
+    container.querySelector('td.pvtTotal:not(.pvtRowTotal)') as HTMLElement,
+    { clientX: 5, clientY: 5 },
+  );
+  // the blue row totals 2 of the grand total 4
+  expect(getCellTipBody()).toHaveTextContent('Share of grand total: 50.0 %');
+  expect(getCellTipBody()).not.toHaveTextContent('Share of row total');
+});
+
+test('TableRenderer hover card shares work with one metric on the columns', () => {
+  const props = buildDefaultProps({
+    data: TAGGED_METRIC_ON_COLUMNS,
+    rows: ['color'],
+    cols: ['Metric'],
+    vals: ['value'],
+    tableOptions: { rowTotals: true, colTotals: true, tooltipShares: true },
+  });
+  const { container } = renderWithTheme(<TableRenderer {...props} />);
+  fireEvent.mouseMove(container.querySelector('td.pvtVal') as HTMLElement, {
+    clientX: 5,
+    clientY: 5,
+  });
+  // blue-m1 is 10: all of its row (10) and a third of the column (30)
+  expect(getCellTipBody()).toHaveTextContent('Share of row total: 100.0 %');
+  expect(getCellTipBody()).toHaveTextContent('Share of column total: 33.3 %');
+});
+
+test('TableRenderer hover card shows no shares when the chart has several metrics', () => {
+  const props = buildDefaultProps({
+    data: [
+      ...TAGGED_METRIC_ON_COLUMNS,
+      {
+        color: 'blue',
+        Metric: 'm2',
+        value: 1,
+        __rows: ['color'],
+        __columns: ['Metric'],
+        __metricKey: 'Metric',
+      },
+      {
+        Metric: 'm2',
+        value: 3,
+        __rows: [],
+        __columns: ['Metric'],
+        __metricKey: 'Metric',
+      },
+    ],
+    rows: ['color'],
+    cols: ['Metric'],
+    vals: ['value'],
+    tableOptions: { rowTotals: true, colTotals: true, tooltipShares: true },
+  });
+  const { container } = renderWithTheme(<TableRenderer {...props} />);
+  fireEvent.mouseMove(container.querySelector('td.pvtVal') as HTMLElement, {
+    clientX: 5,
+    clientY: 5,
+  });
+  expect(getCellTipBody()).toHaveTextContent('color: blue');
+  expect(getCellTipBody()).not.toHaveTextContent('Share of');
 });

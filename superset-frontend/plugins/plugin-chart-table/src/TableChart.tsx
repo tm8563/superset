@@ -48,6 +48,9 @@ import {
   TimeGranularity,
   forceHexAlpha,
   DateWithFormatter,
+  buildRowCellTipContent,
+  cellTipText,
+  useCellTip,
 } from '@superset-ui/core';
 import {
   styled,
@@ -1528,6 +1531,11 @@ export default function TableChart<D extends DataRecord = DataRecord>(
             role: 'cell',
             // show raw number in title in case of numeric values
             title: typeof value === 'number' ? String(value) : undefined,
+            // HSC customization: where the cell sits, for the cell card
+            // (`cellTip` below). The card carries the raw number too and
+            // takes the place of the native title while it is open.
+            'data-tip-ri': row.index,
+            'data-tip-ci': i,
             onClick:
               emitCrossFilters && !valueRange && !isMetric
                 ? (e: MouseEvent) => {
@@ -1752,6 +1760,47 @@ export default function TableChart<D extends DataRecord = DataRecord>(
     [visibleColumnsMeta, getColumnConfigs],
   );
 
+  // HSC customization: the card for a cell (shown on hover, pinned on click),
+  // shared with the other table charts. A metric cell lists the row's
+  // dimensions and its own value; a dimension cell lists the row's metrics.
+  const cellTip = useCellTip({
+    cellSelector: 'td[data-tip-ri]',
+    getContent: cell => {
+      const record = data[Number(cell.getAttribute('data-tip-ri'))];
+      const hoveredIndex = Number(cell.getAttribute('data-tip-ci'));
+      if (!record || !visibleColumnsMeta[hoveredIndex]) {
+        return null;
+      }
+      const cells = visibleColumnsMeta.map((column, index) => {
+        const value = record[column.key];
+        const [isHtml, formatted] = formatColumnValue(column, value, record);
+        let text = cellTipText(formatted, isHtml);
+        if (index === hoveredIndex) {
+          text = (cell.textContent || '').trim() || text;
+          // the unformatted number, when the format hides part of it
+          if (
+            typeof value === 'number' &&
+            Number(text.replace(/[,\s]/g, '')) !== value
+          ) {
+            text = `${text} (${value})`;
+          }
+        }
+        const custom = column.config?.customColumnName;
+        return {
+          // a comparison column is labelled '#', '△' or '%'; its key names the metric
+          label:
+            custom ||
+            (isUsingTimeComparison && comparisonLabels.includes(column.label)
+              ? column.key
+              : column.label),
+          value: text,
+          isMetric: Boolean(column.isMetric || column.isPercentMetric),
+        };
+      });
+      return buildRowCellTipContent(cells, hoveredIndex);
+    },
+  });
+
   const [searchOptions, setSearchOptions] = useState<SearchOption[]>([]);
 
   const handleFilteredDataChange = useCallback(
@@ -1948,7 +1997,11 @@ export default function TableChart<D extends DataRecord = DataRecord>(
   ]);
 
   return (
-    <Styles>
+    <Styles
+      onMouseMove={cellTip.onMouseMove}
+      onMouseLeave={cellTip.onMouseLeave}
+      onClickCapture={cellTip.onClickCapture}
+    >
       <DataTable<D>
         columns={columns}
         data={data}

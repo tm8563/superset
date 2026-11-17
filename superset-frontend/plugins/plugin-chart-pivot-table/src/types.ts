@@ -105,6 +105,11 @@ interface PivotTableCustomizeProps {
    * Viewers can still expand each group with its arrow.
    */
   collapseRows?: boolean;
+  /**
+   * HSC customization: add the cell's share of its row and column totals to the
+   * pivot cell hover card.
+   */
+  tooltipShares?: boolean;
   valueFormat: string;
   currencyFormat: Currency;
   currencyCodeColumn?: string;
