@@ -132,6 +132,11 @@ def collect_request_payload(include_request_data: bool = True) -> dict[str, Any]
 
     payload: dict[str, Any] = {"path": request.path}
 
+    # AI Studio bodies hold chat text, dashboard context and draft SQL. They are
+    # never copied into the event log (runbook 5ar).
+    if request.path.startswith("/api/v1/ai-studio/"):
+        include_request_data = False
+
     if include_request_data:
         payload.update(request.form.to_dict())
         # URL search params can overwrite POST body.
