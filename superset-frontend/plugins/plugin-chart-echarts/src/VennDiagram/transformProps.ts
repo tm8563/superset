@@ -67,7 +67,13 @@ export default function transformProps(
   const entityCols = ensureIsArray(entityColumn);
   const setCol = groupbyCols[0] ? getColumnLabel(groupbyCols[0]) : '';
   const entityCol = entityCols[0] ? getColumnLabel(entityCols[0]) : undefined;
-  const metricLabel = metric ? getMetricLabel(metric) : '__venn_count';
+  // In Entity Co-occurrence mode with no optional weighting metric, leave
+  // metricCol blank so each distinct entity counts as 1 rather than MAX(__venn_count).
+  const metricLabel = metric
+    ? getMetricLabel(metric)
+    : entityCol
+      ? ''
+      : '__venn_count';
 
   const formatter = buildCurrencyAwareFormatter(yAxisFormat, currencyFormat);
   const colorFn = CategoricalColorNamespace.getScale(colorScheme);

@@ -45,6 +45,7 @@ export type ComboSortBy =
   | 'y1_desc'
   | 'y1_asc'
   | 'y2_desc'
+  | 'y2_asc'
   | 'alpha_asc'
   | 'alpha_desc';
 

@@ -42,6 +42,8 @@ export default function buildQuery(formData: QueryFormData) {
     orderby = [[y1Metrics[0], true]];
   } else if (sortBy === 'y2_desc' && y2Metrics.length) {
     orderby = [[y2Metrics[0], false]];
+  } else if (sortBy === 'y2_asc' && y2Metrics.length) {
+    orderby = [[y2Metrics[0], true]];
   } else if (sortBy === 'alpha_asc' && columns.length) {
     orderby = [[columns[0], true]];
   } else if (sortBy === 'alpha_desc' && columns.length) {

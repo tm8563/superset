@@ -49,13 +49,14 @@ export default class EchartsDualAxisComboChartPlugin extends EchartsChartPlugin<
         category: t('Comparison'),
         credits: ['https://echarts.apache.org'],
         description: t(
-          'Overlays two independent series types (Bar, Line, Smooth, Area, Step, Scatter) across any categorical, numeric, or temporal X axis with separate Y1 and Y2 scales.',
+          'Dual-Axis Combination Chart overlaying two independent series types (Bar, Line, Smooth, Area, Step, Scatter) across any categorical, numeric, or temporal X axis with separate Y1 and Y2 scales.',
         ),
         exampleGallery: [{ url: example, urlDark: exampleDark }],
         name: t('Dual-Axis Combo'),
         tags: [
           t('Bar'),
           t('Categorical'),
+          t('Combination'),
           t('Comparison'),
           t('Dual-Axis'),
           t('ECharts'),

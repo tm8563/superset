@@ -16,6 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+import { GenericDataType } from '@apache-superset/core/common';
 import { t } from '@apache-superset/core/translation';
 import {
   CategoricalColorNamespace,
@@ -23,6 +24,7 @@ import {
   ensureIsArray,
   getColumnLabel,
   getMetricLabel,
+  getTimeFormatter,
   tooltipHtml,
 } from '@superset-ui/core';
 import type { ComposeOption, SeriesOption } from 'echarts';
@@ -89,10 +91,16 @@ function mapSeriesConfig(
   } = base;
   const labelOpt = {
     show: showValue,
-    position: 'top' as const,
+    position: stack ? ('inside' as const) : ('top' as const),
     color: textColor,
-    formatter: ({ value }: CallbackDataParams) =>
-      typeof value === 'number' ? formatter(value) : '',
+    formatter: ({ value }: CallbackDataParams) => {
+      const rawVal = Array.isArray(value) ? value[1] : value;
+      if (rawVal === null || rawVal === undefined || rawVal === '') {
+        return '';
+      }
+      const num = typeof rawVal === 'number' ? rawVal : Number(rawVal);
+      return Number.isFinite(num) ? formatter(num) : '';
+    },
   };
 
   if (kind === 'bar') {
@@ -204,44 +212,68 @@ export default function transformProps(
     ...formData,
   };
 
-  const coltypeMapping = getColtypesMapping(queriesData[0] ?? {});
+  const primaryQuery = queriesData[0] ?? {};
+  const coltypeMapping = getColtypesMapping(primaryQuery);
+  const timeFormatter = getTimeFormatter(formData.dateFormat);
   const xAxisCol = resolveXAxisColumn(formData, chartProps.rawFormData);
   const xAxisLabelCol = xAxisCol ? getColumnLabel(xAxisCol) : '';
+  const xIsTemporal = Boolean(
+    xAxisLabelCol && coltypeMapping[xAxisLabelCol] === GenericDataType.Temporal,
+  );
   const groupbyCols = ensureIsArray(groupby);
   const groupbyLabels = groupbyCols.map(getColumnLabel);
   const filterCols = [...(xAxisCol ? [xAxisCol] : []), ...groupbyCols];
 
-  const { groupbyColumns, labelMap, selectedValues, getOpacity } =
-    buildCategoryKeys(data, filterCols, coltypeMapping, filterState);
-
-  // Build full category keys directly aligned to data rows cleanly
-  const rowCategoryKeys = buildCategoryKeys(
-    data,
-    filterCols,
-    coltypeMapping,
-    filterState,
-  ).categoryKeys;
+  const {
+    categoryKeys: rowCategoryKeys,
+    groupbyColumns,
+    labelMap,
+    selectedValues,
+    getOpacity,
+  } = buildCategoryKeys(data, filterCols, coltypeMapping, filterState);
 
   const y1MetricLabels = ensureIsArray(metrics).map(getMetricLabel);
   const y2MetricLabels = ensureIsArray(y2Metrics).map(getMetricLabel);
+  const verboseMap = chartProps.datasource?.verboseMap ?? {};
+  const defaultY1Title = y1MetricLabels[0]
+    ? (verboseMap[y1MetricLabels[0]] ?? y1MetricLabels[0])
+    : '';
+  const defaultY2Title = y2MetricLabels[0]
+    ? (verboseMap[y2MetricLabels[0]] ?? y2MetricLabels[0])
+    : '';
 
   // Deduplicate unique X categories in sorted order
   const xBuckets = new Map<
     string,
     {
       label: string;
+      rawX: unknown;
       rows: { datum: DataRecord; groupName: string; rowKey: string }[];
     }
   >();
   data.forEach((datum, idx) => {
     const xLabel = xAxisLabelCol
-      ? extractGroupbyLabel({ datum, groupby: [xAxisLabelCol], coltypeMapping })
+      ? extractGroupbyLabel({
+          datum,
+          groupby: [xAxisLabelCol],
+          coltypeMapping,
+          timeFormatter,
+        })
       : t('All');
     const groupName = groupbyLabels.length
-      ? extractGroupbyLabel({ datum, groupby: groupbyLabels, coltypeMapping })
+      ? extractGroupbyLabel({
+          datum,
+          groupby: groupbyLabels,
+          coltypeMapping,
+          timeFormatter,
+        })
       : '';
     if (!xBuckets.has(xLabel)) {
-      xBuckets.set(xLabel, { label: xLabel, rows: [] });
+      xBuckets.set(xLabel, {
+        label: xLabel,
+        rawX: xAxisLabelCol ? datum[xAxisLabelCol] : undefined,
+        rows: [],
+      });
     }
     xBuckets.get(xLabel)!.rows.push({
       datum,
@@ -249,6 +281,20 @@ export default function transformProps(
       rowKey: rowCategoryKeys[idx],
     });
   });
+
+  const toEpoch = (v: unknown): number | null => {
+    if (v instanceof Date) {
+      return Number.isFinite(v.getTime()) ? v.getTime() : null;
+    }
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      return v;
+    }
+    if (typeof v === 'string' && v.trim()) {
+      const parsed = Date.parse(v);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  };
 
   const sortedXCategories = Array.from(xBuckets.keys()).sort((a, b) => {
     const agg = (xKey: string, metricLbl: string) =>
@@ -262,10 +308,27 @@ export default function transformProps(
     if (sortBy === 'y2_desc' && y2MetricLabels[0]) {
       return agg(b, y2MetricLabels[0]) - agg(a, y2MetricLabels[0]);
     }
+    if (sortBy === 'y2_asc' && y2MetricLabels[0]) {
+      return agg(a, y2MetricLabels[0]) - agg(b, y2MetricLabels[0]);
+    }
     if (sortBy === 'alpha_asc') {
+      if (xIsTemporal) {
+        const ta = toEpoch(xBuckets.get(a)?.rawX);
+        const tb = toEpoch(xBuckets.get(b)?.rawX);
+        if (ta !== null && tb !== null && ta !== tb) {
+          return ta - tb;
+        }
+      }
       return a.localeCompare(b, undefined, { numeric: true });
     }
     if (sortBy === 'alpha_desc') {
+      if (xIsTemporal) {
+        const ta = toEpoch(xBuckets.get(a)?.rawX);
+        const tb = toEpoch(xBuckets.get(b)?.rawX);
+        if (ta !== null && tb !== null && ta !== tb) {
+          return tb - ta;
+        }
+      }
       return b.localeCompare(a, undefined, { numeric: true });
     }
     if (y1MetricLabels[0]) {
@@ -355,31 +418,81 @@ export default function transformProps(
     y2Formatter,
   );
 
-  // Wire reference analytics cleanly onto category/value pairs
-  const analyzedSeries = withReferenceAnalytics(
-    rawSeries.map(s => ({
+  // Wire reference analytics cleanly onto category/value pairs without mixing Y1 and Y2 scales
+  const toPaired = (seriesList: SeriesOption[]) =>
+    seriesList.map(s => ({
       ...s,
       data: ((s as { data?: any[] }).data ?? []).map((pt, i) => ({
         ...pt,
         value: [sortedXCategories[i], pt.value],
       })),
-    })) as SeriesOption[],
-    {
-      statistics: ensureIsArray(referenceLines),
-      constants: parseReferenceConstants(referenceLineConstants),
-      scope: referenceLineScope === 'series' ? 'series' : 'all',
-      showLabels: referenceLineLabels !== false,
-      bandType: referenceBand ?? 'none',
-      bandBounds: referenceBandBounds,
-      showTrendLine: Boolean(showTrendLine),
-      trendLineModel: trendLineModel ?? 'linear',
-      trendLineWindow: Number(trendLineWindow) || 3,
-      isHorizontal: false,
-      observationCount: rawSeries.length,
-      formatValue: value => y1Formatter(value),
-      neutralColor: theme.colorTextSecondary,
-    },
+    })) as SeriesOption[];
+
+  const y1Paired = toPaired(
+    rawSeries.filter(s => (s as { yAxisIndex?: number }).yAxisIndex !== 1),
   );
+  const y2Paired = toPaired(
+    rawSeries.filter(s => (s as { yAxisIndex?: number }).yAxisIndex === 1),
+  );
+
+  const sharedAnalytics = {
+    statistics: ensureIsArray(referenceLines),
+    constants: parseReferenceConstants(referenceLineConstants),
+    scope: (referenceLineScope === 'series' ? 'series' : 'all') as
+      | 'all'
+      | 'series',
+    showLabels: referenceLineLabels !== false,
+    bandType: referenceBand ?? 'none',
+    bandBounds: referenceBandBounds,
+    showTrendLine: Boolean(showTrendLine),
+    trendLineModel: trendLineModel ?? 'linear',
+    trendLineWindow: Number(trendLineWindow) || 3,
+    isHorizontal: false,
+    neutralColor: theme.colorTextSecondary,
+  };
+
+  const y1Analyzed = y1Paired.length
+    ? withReferenceAnalytics(y1Paired, {
+        ...sharedAnalytics,
+        observationCount: y1Paired.length,
+        formatValue: value => y1Formatter(value),
+      })
+    : [];
+
+  let y2Analyzed: SeriesOption[] = y2Paired;
+  if (y2Paired.length) {
+    if (y1Paired.length === 0) {
+      y2Analyzed = withReferenceAnalytics(y2Paired, {
+        ...sharedAnalytics,
+        observationCount: y2Paired.length,
+        formatValue: value => y2Formatter(value),
+      });
+    } else if (sharedAnalytics.scope === 'series') {
+      y2Analyzed = withReferenceAnalytics(y2Paired, {
+        ...sharedAnalytics,
+        constants: [],
+        bandType:
+          sharedAnalytics.bandType === 'custom'
+            ? 'none'
+            : sharedAnalytics.bandType,
+        bandBounds: undefined,
+        observationCount: y2Paired.length,
+        formatValue: value => y2Formatter(value),
+      });
+    } else if (sharedAnalytics.showTrendLine) {
+      y2Analyzed = withReferenceAnalytics(y2Paired, {
+        ...sharedAnalytics,
+        statistics: [],
+        constants: [],
+        bandType: 'none',
+        bandBounds: undefined,
+        observationCount: y2Paired.length,
+        formatValue: value => y2Formatter(value),
+      });
+    }
+  }
+
+  const analyzedSeries = [...y1Analyzed, ...y2Analyzed];
 
   const legendNames = analyzedSeries
     .map(s => (typeof s.name === 'string' ? s.name : ''))
@@ -404,9 +517,12 @@ export default function transformProps(
   const [y2Min, y2Max] = y2Bounds ?? [null, null];
 
   const hasY2 = y2MetricLabels.length > 0;
+  const resolvedY1Title = y1AxisTitle || defaultY1Title;
+  const resolvedY2Title = y2AxisTitle || defaultY2Title;
+  const canAlignTicks = Boolean(alignYAxesZero && !y1LogAxis && !y2LogAxis);
 
-  const hasY1Title = Boolean(y1AxisTitle || y1MetricLabels[0]);
-  const hasY2Title = hasY2 && Boolean(y2AxisTitle || y2MetricLabels[0]);
+  const hasY1Title = Boolean(resolvedY1Title);
+  const hasY2Title = hasY2 && Boolean(resolvedY2Title);
 
   const echartOptions: EChartsOption = {
     grid: {
@@ -437,12 +553,12 @@ export default function transformProps(
     yAxis: [
       {
         type: y1LogAxis ? 'log' : 'value',
-        name: y1AxisTitle || y1MetricLabels[0] || '',
+        name: resolvedY1Title,
         nameLocation: 'middle',
         nameGap: 38,
         min: parseAxisBound(y1Min),
         max: parseAxisBound(y1Max),
-        alignTicks: Boolean(alignYAxesZero),
+        alignTicks: canAlignTicks,
         splitLine: { lineStyle: { type: 'dashed' } },
         axisLabel: {
           formatter: (v: number) => y1Formatter(v),
@@ -451,12 +567,12 @@ export default function transformProps(
       {
         type: y2LogAxis ? 'log' : 'value',
         show: hasY2,
-        name: y2AxisTitle || y2MetricLabels[0] || '',
+        name: resolvedY2Title,
         nameLocation: 'middle',
         nameGap: 38,
         min: parseAxisBound(y2Min),
         max: parseAxisBound(y2Max),
-        alignTicks: Boolean(alignYAxesZero),
+        alignTicks: canAlignTicks,
         splitLine: { show: false },
         axisLabel: {
           formatter: (v: number) => y2Formatter(v),
@@ -487,8 +603,21 @@ export default function transformProps(
           .map(p => {
             const sName = p.seriesName || '';
             const pair = Array.isArray(p.value) ? p.value[1] : p.value;
-            const num = typeof pair === 'number' ? pair : Number(pair);
-            const fmt = axisFormatterBySeries.get(sName) ?? y1Formatter;
+            const num =
+              pair === null || pair === undefined || pair === ''
+                ? NaN
+                : typeof pair === 'number'
+                  ? pair
+                  : Number(pair);
+            const targetSeries =
+              typeof p.seriesIndex === 'number'
+                ? (analyzedSeries[p.seriesIndex] as
+                    | { yAxisIndex?: number }
+                    | undefined)
+                : undefined;
+            const fmt =
+              axisFormatterBySeries.get(sName) ??
+              (targetSeries?.yAxisIndex === 1 ? y2Formatter : y1Formatter);
             return [sName, Number.isFinite(num) ? fmt(num) : '—'];
           })
           .filter(([k]) => Boolean(k));

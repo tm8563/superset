@@ -37,6 +37,31 @@ import {
   BigNumberChartPlugin,
   BigNumberTotalChartPlugin,
   EchartsSunburstChartPlugin,
+  EchartsPackedBubblesChartPlugin,
+  EchartsParetoChartPlugin,
+  EchartsSlopeChartPlugin,
+  EchartsCircleViewChartPlugin,
+  EchartsPopulationPyramidChartPlugin,
+  EchartsLollipopChartPlugin,
+  EchartsDumbbellChartPlugin,
+  EchartsDualAxisComboChartPlugin,
+  HighlightTableChartPlugin,
+  EchartsBumpChartPlugin,
+  EchartsRibbonChartPlugin,
+  EchartsDotPlotChartPlugin,
+  MultiRowCardChartPlugin,
+  EchartsViolinPlotChartPlugin,
+  EchartsErrorBarChartPlugin,
+  EchartsStreamgraphChartPlugin,
+  EchartsSpanChartPlugin,
+  EchartsMarimekkoChartPlugin,
+  WaffleChartPlugin,
+  VennDiagramChartPlugin,
+  BarChartRaceChartPlugin,
+  SmartNarrativeChartPlugin,
+  SmallMultiplesChartPlugin,
+  PlayAxisChartPlugin,
+  HexTileMapChartPlugin,
 } from '../src';
 
 import { EchartsChartPlugin } from '../src/types';
@@ -61,6 +86,31 @@ test('@superset-ui/plugin-chart-echarts exists', () => {
   expect(BigNumberChartPlugin).toBeDefined();
   expect(BigNumberTotalChartPlugin).toBeDefined();
   expect(EchartsSunburstChartPlugin).toBeDefined();
+  expect(EchartsPackedBubblesChartPlugin).toBeDefined();
+  expect(EchartsParetoChartPlugin).toBeDefined();
+  expect(EchartsSlopeChartPlugin).toBeDefined();
+  expect(EchartsCircleViewChartPlugin).toBeDefined();
+  expect(EchartsPopulationPyramidChartPlugin).toBeDefined();
+  expect(EchartsLollipopChartPlugin).toBeDefined();
+  expect(EchartsDumbbellChartPlugin).toBeDefined();
+  expect(EchartsDualAxisComboChartPlugin).toBeDefined();
+  expect(HighlightTableChartPlugin).toBeDefined();
+  expect(EchartsBumpChartPlugin).toBeDefined();
+  expect(EchartsRibbonChartPlugin).toBeDefined();
+  expect(EchartsDotPlotChartPlugin).toBeDefined();
+  expect(MultiRowCardChartPlugin).toBeDefined();
+  expect(EchartsViolinPlotChartPlugin).toBeDefined();
+  expect(EchartsErrorBarChartPlugin).toBeDefined();
+  expect(EchartsStreamgraphChartPlugin).toBeDefined();
+  expect(EchartsSpanChartPlugin).toBeDefined();
+  expect(EchartsMarimekkoChartPlugin).toBeDefined();
+  expect(WaffleChartPlugin).toBeDefined();
+  expect(VennDiagramChartPlugin).toBeDefined();
+  expect(BarChartRaceChartPlugin).toBeDefined();
+  expect(SmartNarrativeChartPlugin).toBeDefined();
+  expect(SmallMultiplesChartPlugin).toBeDefined();
+  expect(PlayAxisChartPlugin).toBeDefined();
+  expect(HexTileMapChartPlugin).toBeDefined();
 });
 
 test('@superset-ui/plugin-chart-echarts-parsemethod-validation', () => {
@@ -122,6 +172,39 @@ test('@superset-ui/plugin-chart-echarts-parsemethod-validation', () => {
     new EchartsSunburstChartPlugin().configure({
       key: 'sunburst',
     }),
+    new EchartsPackedBubblesChartPlugin().configure({
+      key: VizType.PackedBubbles,
+    }),
+    new EchartsParetoChartPlugin().configure({ key: VizType.Pareto }),
+    new EchartsSlopeChartPlugin().configure({ key: VizType.Slope }),
+    new EchartsCircleViewChartPlugin().configure({ key: VizType.CircleView }),
+    new EchartsPopulationPyramidChartPlugin().configure({
+      key: VizType.PopulationPyramid,
+    }),
+    new EchartsLollipopChartPlugin().configure({ key: VizType.Lollipop }),
+    new EchartsDumbbellChartPlugin().configure({ key: VizType.Dumbbell }),
+    new EchartsDualAxisComboChartPlugin().configure({
+      key: VizType.DualAxisCombo,
+    }),
+    new HighlightTableChartPlugin().configure({
+      key: VizType.HighlightTable,
+    }),
+    new EchartsBumpChartPlugin().configure({ key: VizType.Bump }),
+    new EchartsRibbonChartPlugin().configure({ key: VizType.Ribbon }),
+    new EchartsDotPlotChartPlugin().configure({ key: VizType.DotPlot }),
+    new MultiRowCardChartPlugin().configure({ key: VizType.MultiRowCard }),
+    new EchartsViolinPlotChartPlugin().configure({ key: VizType.ViolinPlot }),
+    new EchartsErrorBarChartPlugin().configure({ key: VizType.ErrorBar }),
+    new EchartsStreamgraphChartPlugin().configure({ key: VizType.Streamgraph }),
+    new EchartsSpanChartPlugin().configure({ key: VizType.SpanChart }),
+    new EchartsMarimekkoChartPlugin().configure({ key: VizType.Marimekko }),
+    new WaffleChartPlugin().configure({ key: VizType.Waffle }),
+    new VennDiagramChartPlugin().configure({ key: VizType.VennDiagram }),
+    new BarChartRaceChartPlugin().configure({ key: VizType.BarChartRace }),
+    new SmartNarrativeChartPlugin().configure({ key: VizType.SmartNarrative }),
+    new SmallMultiplesChartPlugin().configure({ key: VizType.SmallMultiples }),
+    new PlayAxisChartPlugin().configure({ key: VizType.PlayAxis }),
+    new HexTileMapChartPlugin().configure({ key: VizType.HexTileMap }),
   ];
 
   plugins.forEach(plugin => {

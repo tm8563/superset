@@ -104,6 +104,7 @@ const config: ControlPanelConfig = {
                 ['y1_desc', t('Primary Y1 metric descending')],
                 ['y1_asc', t('Primary Y1 metric ascending')],
                 ['y2_desc', t('Primary Y2 metric descending')],
+                ['y2_asc', t('Primary Y2 metric ascending')],
                 ['alpha_asc', t('Alphabetical A → Z')],
                 ['alpha_desc', t('Alphabetical Z → A')],
               ],

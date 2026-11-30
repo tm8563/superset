@@ -76,3 +76,36 @@ test('VennDiagram computes entity intersections, Jaccard %, and cross-filters se
     }),
   );
 });
+
+test('VennDiagram counts unique entities once even when __venn_count > 1 and optional metric is unset', () => {
+  const props = new ChartProps({
+    formData: {
+      datasource: '28__table',
+      viz_type: VizType.VennDiagram,
+      groupby: ['ym_label'],
+      entityColumn: ['pj_code'],
+    },
+    width: 680,
+    height: 400,
+    queriesData: [
+      {
+        data: [
+          { ym_label: '2026/01', pj_code: 'P1', __venn_count: 5 },
+          { ym_label: '2026/02', pj_code: 'P1', __venn_count: 3 },
+          { ym_label: '2026/01', pj_code: 'P2', __venn_count: 4 },
+        ],
+      },
+    ],
+    hooks: {},
+    theme: supersetTheme,
+  }) as unknown as VennChartProps;
+
+  const transformed = transformProps(props);
+  expect(transformed.sets).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: '2026/01', total: 2 }),
+      expect.objectContaining({ name: '2026/02', total: 1 }),
+    ]),
+  );
+  expect(transformed.jaccardPct).toBeCloseTo(50.0, 1);
+});
