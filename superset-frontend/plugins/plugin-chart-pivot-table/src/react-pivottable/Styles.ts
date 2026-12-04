@@ -22,11 +22,16 @@ import { css, styled } from '@apache-superset/core/theme';
 export const Styles = styled.div<{
   isDashboardEditMode: boolean;
   canFreezeRowLabels: boolean;
+  hasCustomWidths?: boolean;
 }>`
-  ${({ theme, isDashboardEditMode, canFreezeRowLabels }) => css`
+  ${({ theme, isDashboardEditMode, canFreezeRowLabels, hasCustomWidths }) => css`
     table.pvtTable {
       position: ${isDashboardEditMode ? 'inherit' : 'relative'};
-      width: calc(100% - ${theme.sizeUnit}px);
+      width: ${hasCustomWidths
+        ? 'max-content'
+        : `calc(100% - ${theme.sizeUnit}px)`};
+      min-width: calc(100% - ${theme.sizeUnit}px);
+      table-layout: ${hasCustomWidths ? 'fixed' : 'auto'};
       font-size: ${theme.fontSizeSM}px;
       text-align: left;
       margin: ${theme.sizeUnit}px;
@@ -34,6 +39,26 @@ export const Styles = styled.div<{
       border-spacing: 0;
       font-family: ${theme.fontFamily};
       line-height: 1.4;
+    }
+
+    table.pvtTable thead th {
+      position: relative;
+    }
+
+    table.pvtTable .pvtResizeHandle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 6px;
+      height: 100%;
+      cursor: col-resize;
+      user-select: none;
+      z-index: 3;
+    }
+
+    table.pvtTable .pvtResizeHandle:hover,
+    table.pvtTable .pvtResizeHandle.resizing {
+      background-color: ${theme.colorPrimaryBorderHover};
     }
 
     /* The sticky thead and totals row each form their own stacking
@@ -61,7 +86,7 @@ export const Styles = styled.div<{
     table.pvtTable thead th.pvtCornerLabel,
     table.pvtTable thead tr.pvtRowHeaderRow th.pvtAxisLabel {
       position: ${
-        isDashboardEditMode || !canFreezeRowLabels ? 'inherit' : 'sticky'
+        isDashboardEditMode || !canFreezeRowLabels ? 'relative' : 'sticky'
       };
       top: 0;
       left: 0;
@@ -197,7 +222,7 @@ export const Styles = styled.div<{
          dimension's click target bigger and more forgiving without
          meaningfully shrinking the data columns, which have far more
          width to spare. */
-      min-width: 110px;
+      min-width: ${hasCustomWidths ? '0' : '110px'};
       padding-left: ${theme.sizeUnit * 2}px;
       padding-right: ${theme.sizeUnit * 2}px;
       position: ${

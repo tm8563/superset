@@ -24,7 +24,7 @@ import {
   waitFor,
 } from 'spec/helpers/testing-library';
 import type { UserObject } from 'src/pages/UsersList/types';
-import { UserListEditModal } from './UserListModal';
+import { UserListAddModal, UserListEditModal } from './UserListModal';
 
 const mockToasts = { addDangerToast: jest.fn(), addSuccessToast: jest.fn() };
 
@@ -175,4 +175,44 @@ test('a new password without confirmation blocks saving', async () => {
   ).toBeInTheDocument();
   expect(fetchMock.callHistory.calls(userEndpoint)).toHaveLength(0);
   expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test('add mode strips non-numeric characters from username', async () => {
+  render(
+    <UserListAddModal
+      show
+      onHide={jest.fn()}
+      onSave={jest.fn()}
+      roles={[{ id: 1, name: 'Admin' }]}
+      groups={[]}
+    />,
+  );
+
+  const usernameInput = screen.getByPlaceholderText(
+    "Enter the user's username",
+  ) as HTMLInputElement;
+  fireEvent.change(usernameInput, { target: { value: 'u31741abc' } });
+
+  await waitFor(() => expect(usernameInput.value).toBe('31741'));
+  expect(usernameInput).toHaveAttribute('inputmode', 'numeric');
+  expect(usernameInput).toHaveAttribute('pattern', '[0-9]*');
+});
+
+test('edit mode preserves unchanged non-numeric username when editing other fields', async () => {
+  fetchMock.put(userEndpoint, { status: 200, body: {} });
+  render(<UserListEditModal {...props} />);
+
+  const usernameInput = screen.getByPlaceholderText(
+    "Enter the user's username",
+  ) as HTMLInputElement;
+  expect(usernameInput.value).toBe('jane');
+
+  fireEvent.change(screen.getByPlaceholderText("Enter the user's last name"), {
+    target: { value: 'Doe-Updated' },
+  });
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  fireEvent.click(saveButton());
+
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(1));
+  expect(lastPutPayload().username).toBe('jane');
 });

@@ -88,6 +88,7 @@ export type EchartsTimeseriesFormData = QueryFormData & {
   opacity: number;
   orderDesc: boolean;
   rowLimit: number;
+  seriesOrder?: string;
   seriesType: EchartsTimeseriesSeriesType;
   size?: QueryFormMetric;
   stack: StackType;

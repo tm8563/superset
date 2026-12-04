@@ -20,6 +20,10 @@ import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
 import PivotTableChart from '../src/PivotTableChart';
 import transformProps from '../src/plugin/transformProps';
+import {
+  parseColumnWidths,
+  resolveColumnWidth,
+} from '../src/react-pivottable/columnWidths';
 import testData from './testData';
 import { ProviderWrapper } from './testHelpers';
 
@@ -155,4 +159,56 @@ test('withholds pvtRowLabelLast from the spanning <th> when colTotals owns the b
   // The totals row owns the bottom edge instead.
   const totalsRow = container.querySelector('tr.pvtRowTotals');
   expect(totalsRow).toBeInTheDocument();
+});
+
+test('parseColumnWidths and resolveColumnWidth support JSON, pairs, clamping, and fallbacks', () => {
+  expect(parseColumnWidths('{"PJ名": 240, "_data": 90, "tiny": 10}')).toEqual({
+    PJ名: 240,
+    _data: 90,
+    tiny: 32,
+  });
+  expect(parseColumnWidths('氏名:95px, _total:110')).toEqual({
+    氏名: 95,
+    _total: 110,
+  });
+  expect(parseColumnWidths('{bad json')).toEqual({});
+
+  const widths = { PJ名: 240, _data: 90, _total: 105 };
+  expect(resolveColumnWidth(widths, ['pj_name', 'PJ名'])).toBe(240);
+  expect(resolveColumnWidth(widths, ['2026/01'], '_data')).toBe(90);
+  expect(resolveColumnWidth(widths, ['missing'], '_total')).toBe(105);
+  expect(resolveColumnWidth(widths, ['missing'])).toBeUndefined();
+});
+
+test('hides Metric row, column stub labels, sort icons, and applies fixed column widths', () => {
+  const transformedProps = {
+    ...transformProps({
+      ...testData.groupedRowsWithoutColTotals,
+      hide_metric_header: true,
+      hide_column_header_labels: true,
+      hide_sort_icons: true,
+      column_widths: '{"country": 140, "city": 160, "_data": 85}',
+    } as typeof testData.groupedRowsWithoutColTotals),
+    margin: 32,
+    legacy_order_by: null,
+    order_desc: false,
+  };
+  const { container } = render(
+    ProviderWrapper({
+      children: <PivotTableChart {...transformedProps} />,
+    }),
+  );
+
+  // Metric header row is hidden, and column stub labels are merged with row headers
+  const headerRows = container.querySelectorAll('thead tr');
+  expect(headerRows.length).toBeGreaterThanOrEqual(1);
+  expect(container.querySelector('.sort-icon-btn')).not.toBeInTheDocument();
+
+  const cols = container.querySelectorAll('colgroup col');
+  expect(cols.length).toBeGreaterThan(0);
+  expect((cols[0] as HTMLElement).style.width).toBe('140px');
+  expect((cols[1] as HTMLElement).style.width).toBe('160px');
+  expect(container.querySelectorAll('.pvtResizeHandle').length).toBeGreaterThan(
+    0,
+  );
 });

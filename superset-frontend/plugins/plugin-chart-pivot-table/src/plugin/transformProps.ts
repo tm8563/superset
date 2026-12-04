@@ -224,6 +224,11 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     timeGrainSqla,
     currencyFormat,
     allowRenderHtml,
+    hideMetricHeader,
+    hideColumnHeaderLabels,
+    hideSortIcons,
+    columnWidths,
+    dimensionOrder,
   } = pivotFormData;
   const { selectedFilters } = filterState;
 
@@ -363,5 +368,14 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     onContextMenu,
     timeGrainSqla,
     allowRenderHtml,
+    hideMetricHeader: Boolean(
+      hideMetricHeader ?? rawFormData.hide_metric_header,
+    ),
+    hideColumnHeaderLabels: Boolean(
+      hideColumnHeaderLabels ?? rawFormData.hide_column_header_labels,
+    ),
+    hideSortIcons: Boolean(hideSortIcons ?? rawFormData.hide_sort_icons),
+    columnWidths: String(columnWidths ?? rawFormData.column_widths ?? ''),
+    dimensionOrder: String(dimensionOrder ?? rawFormData.dimension_order ?? ''),
   };
 }

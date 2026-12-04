@@ -43,6 +43,11 @@ import {
 } from '@superset-ui/chart-controls';
 import { PivotData, flatKey } from './utilities';
 import { Styles } from './Styles';
+import {
+  clampColumnWidth,
+  parseColumnWidths,
+  resolveColumnWidth,
+} from './columnWidths';
 
 /**
  * Pivot keys are stringified on their way through `PivotData`, so a temporal
@@ -96,6 +101,11 @@ interface TableOptions {
   activeHeaderBackgroundColor?: string;
   /** HSC customization: add shares of the row and column totals to the cell hover card. */
   tooltipShares?: boolean;
+  /** HSC customization: Tableau-style header hiding & fixed/resizable column widths. */
+  hideMetricHeader?: boolean;
+  hideColumnHeaderLabels?: boolean;
+  hideSortIcons?: boolean;
+  columnWidths?: string;
 }
 
 interface SubtotalDisplay {
@@ -560,6 +570,78 @@ export function TableRenderer(props: TableRendererProps) {
   const [sortingOrder, setSortingOrder] = useState<string[]>([]);
   const [activeSortColumn, setActiveSortColumn] = useState<number | null>(null);
   const [sortedRowKeys, setSortedRowKeys] = useState<string[][] | null>(null);
+  const [dragWidths, setDragWidths] = useState<Record<string, number>>({});
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+    },
+    [],
+  );
+
+  const configuredWidths = useMemo(
+    () => parseColumnWidths(tableOptions.columnWidths),
+    [tableOptions.columnWidths],
+  );
+  const mergedWidths = useMemo(
+    () => ({ ...configuredWidths, ...dragWidths }),
+    [configuredWidths, dragWidths],
+  );
+  const hasCustomWidths = Object.keys(mergedWidths).length > 0;
+
+  const startResize = useCallback(
+    (colId: string, e: MouseEvent<HTMLSpanElement>) => {
+      e.stopPropagation();
+      e.preventDefault();
+      resizeCleanupRef.current?.();
+      const th = e.currentTarget.parentElement;
+      const startX = e.clientX;
+      const startWidth = th?.getBoundingClientRect().width || 100;
+
+      const onMove = (moveEvent: globalThis.MouseEvent) => {
+        const nextWidth = clampColumnWidth(
+          startWidth + (moveEvent.clientX - startX),
+        );
+        setDragWidths(prev =>
+          prev[colId] === nextWidth ? prev : { ...prev, [colId]: nextWidth },
+        );
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        resizeCleanupRef.current = null;
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      resizeCleanupRef.current = onUp;
+    },
+    [],
+  );
+
+  const renderResizeHandle = useCallback(
+    (colId: string) => (
+      <span
+        className="pvtResizeHandle"
+        role="separator"
+        aria-orientation="vertical"
+        onMouseDown={e => startResize(colId, e)}
+        onClick={e => e.stopPropagation()}
+        onDoubleClick={e => {
+          e.stopPropagation();
+          setDragWidths(prev => {
+            if (!(colId in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[colId];
+            return next;
+          });
+        }}
+      />
+    ),
+    [startResize],
+  );
 
   // Default collapse only applies while row subtotals are on. Without them
   // there is no subtotal row to show and no arrow to expand a hidden group.
@@ -1009,6 +1091,7 @@ export function TableRenderer(props: TableRendererProps) {
     colAttrs,
     rowAttrs,
     colKeys,
+    rowTotals,
     colTotals,
     rowSubtotalDisplay,
     colSubtotalDisplay,
@@ -1116,8 +1199,84 @@ export function TableRenderer(props: TableRendererProps) {
     [activeSortColumn, sortingOrder, getAggregatedData, sortAndCacheData],
   );
 
+  const renderRowAttrHeaderCells = useCallback(
+    (settings: PivotSettings, mergeTotalLabel: boolean) => {
+      const {
+        rowAttrs: settingsRowAttrs,
+        rowKeys: settingsRowKeys,
+        arrowCollapsed,
+        arrowExpanded,
+        rowSubtotalDisplay: settingsRowSubtotalDisplay,
+        maxRowVisible,
+        pivotData,
+        namesMapping,
+        allowRenderHtml: settingsAllowRenderHtml,
+      } = settings;
+      const totalLabelClickHandler = clickHeaderHandler(
+        pivotData,
+        [],
+        rows,
+        0,
+        tableOptions.clickRowHeaderCallback,
+        false,
+        true,
+      );
+      return settingsRowAttrs.map((r, i) => {
+        const isLastRowAttr = i === settingsRowAttrs.length - 1;
+        const needLabelToggle =
+          settingsRowSubtotalDisplay.enabled === true && !isLastRowAttr;
+        let arrowClickHandle = null;
+        let subArrow = null;
+        if (needLabelToggle) {
+          arrowClickHandle =
+            i + 1 < maxRowVisible!
+              ? collapseAttr(true, i, settingsRowKeys)
+              : expandAttr(true, i, settingsRowKeys);
+          subArrow = i + 1 < maxRowVisible! ? arrowExpanded : arrowCollapsed;
+        }
+        return (
+          <th
+            className="pvtAxisLabel"
+            key={`rowAttr-${i}`}
+            colSpan={isLastRowAttr && mergeTotalLabel ? 2 : undefined}
+            onClick={
+              isLastRowAttr && mergeTotalLabel
+                ? totalLabelClickHandler
+                : undefined
+            }
+          >
+            {displayHeaderCell(
+              needLabelToggle,
+              subArrow,
+              arrowClickHandle,
+              r,
+              namesMapping,
+              settingsAllowRenderHtml,
+            )}
+            {renderResizeHandle(namesMapping[r] || r)}
+          </th>
+        );
+      });
+    },
+    [
+      collapseAttr,
+      expandAttr,
+      clickHeaderHandler,
+      rows,
+      tableOptions.clickRowHeaderCallback,
+      renderResizeHandle,
+    ],
+  );
+
   const renderColHeaderRow = useCallback(
-    (attrName: string, attrIdx: number, settings: PivotSettings) => {
+    (
+      attrName: string,
+      attrIdx: number,
+      settings: PivotSettings,
+      visibleIdx: number = attrIdx,
+      visibleCount: number = settings.colAttrs.length,
+      mergeWithRowHeaders: boolean = false,
+    ) => {
       // Render a single row in the column header at the top of the pivot table.
 
       const {
@@ -1143,6 +1302,8 @@ export function TableRenderer(props: TableRendererProps) {
         dateFormatters,
         cellBackgroundColor = supersetTheme.colorBgBase,
         activeHeaderBackgroundColor = supersetTheme.colorPrimaryBg,
+        hideColumnHeaderLabels,
+        hideSortIcons,
       } = tableOptions;
 
       if (!settingsVisibleColKeys || !colAttrSpans) {
@@ -1162,34 +1323,29 @@ export function TableRenderer(props: TableRendererProps) {
         subArrow =
           attrIdx + 1 < maxColVisible! ? arrowExpanded : arrowCollapsed;
       }
-      // With row dimensions, the corner block above the frozen row labels
-      // is rowAttrs.length + 1 columns wide: the row-attribute columns plus
-      // the padding column that renderTableRow folds into the last row
-      // label. Span the column-attribute name across that whole block so a
-      // single cell can freeze it when sticky positioning applies (see
-      // canFreezeRowLabels below, which limits that to a single row
-      // dimension; with more it falls back to `position: inherit`), rather
-      // than a rowAttrs-wide spacer that leaves the name's own column
-      // scrolling through the corner.
       const hasRowAttrs = settingsRowAttrs.length !== 0;
-      const attrNameCell = (
-        <th
-          key="label"
-          className={
-            hasRowAttrs ? 'pvtAxisLabel pvtCornerLabel' : 'pvtAxisLabel'
-          }
-          colSpan={hasRowAttrs ? settingsRowAttrs.length + 1 : undefined}
-        >
-          {displayHeaderCell(
-            needToggle,
-            subArrow,
-            arrowClickHandle,
-            attrName,
-            namesMapping,
-            settingsAllowRenderHtml,
-          )}
-        </th>
-      );
+      const leadingCells = mergeWithRowHeaders
+        ? renderRowAttrHeaderCells(settings, hasRowAttrs)
+        : [
+            <th
+              key="label"
+              className={
+                hasRowAttrs ? 'pvtAxisLabel pvtCornerLabel' : 'pvtAxisLabel'
+              }
+              colSpan={hasRowAttrs ? settingsRowAttrs.length + 1 : undefined}
+            >
+              {hideColumnHeaderLabels
+                ? null
+                : displayHeaderCell(
+                    needToggle,
+                    subArrow,
+                    arrowClickHandle,
+                    attrName,
+                    namesMapping,
+                    settingsAllowRenderHtml,
+                  )}
+            </th>,
+          ];
 
       const attrValueCells = [];
       const rowIncrSpan = settingsRowAttrs.length !== 0 ? 1 : 0;
@@ -1227,7 +1383,10 @@ export function TableRenderer(props: TableRendererProps) {
           const columnName = colKey[mColVisible - 1];
 
           const rowSpan =
-            1 + (attrIdx === settingsColAttrs.length - 1 ? rowIncrSpan : 0);
+            1 +
+            (visibleIdx === visibleCount - 1 && !mergeWithRowHeaders
+              ? rowIncrSpan
+              : 0);
           const flatColKey = flatKey(colKey.slice(0, attrIdx + 1));
           const onArrowClick = needToggle ? toggleColKey(flatColKey) : null;
           const getSortIcon = (key: number) => {
@@ -1297,27 +1456,38 @@ export function TableRenderer(props: TableRendererProps) {
                 namesMapping,
                 settingsAllowRenderHtml,
               )}
-              <button
-                type="button"
-                className="sort-icon-btn"
-                // Prevents event bubbling to avoid conflict with column header click handlers
-                // Ensures sort operation executes without triggering cross-filtration
-                onClick={e => {
-                  e.stopPropagation();
-                }}
-                onKeyDown={e => e.stopPropagation()}
-                aria-label={
-                  activeSortColumn === i
-                    ? `Sorted by ${columnName} ${sortingOrder[i] === 'asc' ? 'ascending' : 'descending'}`
-                    : undefined
-                }
-              >
-                {visibleSortIcon && getSortIcon(i)}
-              </button>
+              {!hideSortIcons && (
+                <button
+                  type="button"
+                  className="sort-icon-btn"
+                  // Prevents event bubbling to avoid conflict with column header click handlers
+                  // Ensures sort operation executes without triggering cross-filtration
+                  onClick={e => {
+                    e.stopPropagation();
+                  }}
+                  onKeyDown={e => e.stopPropagation()}
+                  aria-label={
+                    activeSortColumn === i
+                      ? `Sorted by ${columnName} ${sortingOrder[i] === 'asc' ? 'ascending' : 'descending'}`
+                      : undefined
+                  }
+                >
+                  {visibleSortIcon && getSortIcon(i)}
+                </button>
+              )}
+              {visibleIdx === visibleCount - 1 &&
+                renderResizeHandle(
+                  String(
+                    namesMapping[String(headerCellFormattedValue)] ||
+                      headerCellFormattedValue ||
+                      flatColKey,
+                  ),
+                )}
             </th>,
           );
         } else if (attrIdx === colKey.length) {
-          const rowSpan = settingsColAttrs.length - colKey.length + rowIncrSpan;
+          const rowSpan =
+            visibleCount - visibleIdx + (mergeWithRowHeaders ? 0 : rowIncrSpan);
           attrValueCells.push(
             <th
               className={`${colLabelClass} pvtSubtotalLabel`}
@@ -1342,12 +1512,15 @@ export function TableRenderer(props: TableRendererProps) {
       }
 
       const totalCell =
-        attrIdx === 0 && rowTotals ? (
+        visibleIdx === 0 && rowTotals ? (
           <th
             key="total"
             className="pvtTotalLabel"
             rowSpan={
-              settingsColAttrs.length + Math.min(settingsRowAttrs.length, 1)
+              visibleCount +
+              (hideColumnHeaderLabels && hasRowAttrs
+                ? 0
+                : Math.min(settingsRowAttrs.length, 1))
             }
             onClick={clickHeaderHandler(
               pivotData,
@@ -1360,11 +1533,19 @@ export function TableRenderer(props: TableRendererProps) {
             )}
           >
             {t('Total')}
+            {renderResizeHandle('_total')}
           </th>
         ) : null;
 
-      const cells = [attrNameCell, ...attrValueCells, totalCell];
-      return <tr key={`colAttr-${attrIdx}`}>{cells}</tr>;
+      const cells = [...leadingCells, ...attrValueCells, totalCell];
+      return (
+        <tr
+          key={`colAttr-${attrIdx}`}
+          className={mergeWithRowHeaders ? 'pvtRowHeaderRow' : undefined}
+        >
+          {cells}
+        </tr>
+      );
     },
     [
       tableOptions,
@@ -1378,36 +1559,20 @@ export function TableRenderer(props: TableRendererProps) {
       sortingOrder,
       collapsedCols,
       sortData,
+      renderRowAttrHeaderCells,
+      renderResizeHandle,
     ],
   );
 
   const renderRowHeaderRow = useCallback(
-    (settings: PivotSettings) => {
-      // Render just the attribute names of the rows (the actual attribute values
-      // will show up in the individual rows).
-
+    (settings: PivotSettings, appendEmptyColHeaders: boolean = false) => {
       const {
         rowAttrs: settingsRowAttrs,
         colAttrs: settingsColAttrs,
-        rowKeys: settingsRowKeys,
-        arrowCollapsed,
-        arrowExpanded,
-        rowSubtotalDisplay: settingsRowSubtotalDisplay,
-        maxRowVisible,
+        visibleColKeys: settingsVisibleColKeys,
+        rowTotals,
         pivotData,
-        namesMapping,
-        allowRenderHtml: settingsAllowRenderHtml,
       } = settings;
-      // When column attributes are present, renderTableRow gives the last
-      // row-label cell in the body an extra colSpan to absorb the corner
-      // placeholder column (see colIncrSpan below) -- except for a subtotal
-      // row, where that extra span instead lands on the separate
-      // attrValuePaddingCell rendered after the row's own label cells.
-      // Mirror the full-row case here by folding the trailing placeholder
-      // into the last axis-label cell instead of rendering it separately,
-      // so the corner block in the header spans the same columns as the
-      // cell(s) it sits above when sticky positioning applies (a single row
-      // dimension only; canFreezeRowLabels falls back to non-sticky for more).
       const mergeTotalLabel =
         settingsColAttrs.length !== 0 && settingsRowAttrs.length !== 0;
       const totalLabelClickHandler = clickHeaderHandler(
@@ -1421,42 +1586,7 @@ export function TableRenderer(props: TableRendererProps) {
       );
       return (
         <tr key="rowHdr" className="pvtRowHeaderRow">
-          {settingsRowAttrs.map((r, i) => {
-            const isLastRowAttr = i === settingsRowAttrs.length - 1;
-            const needLabelToggle =
-              settingsRowSubtotalDisplay.enabled === true && !isLastRowAttr;
-            let arrowClickHandle = null;
-            let subArrow = null;
-            if (needLabelToggle) {
-              arrowClickHandle =
-                i + 1 < maxRowVisible!
-                  ? collapseAttr(true, i, settingsRowKeys)
-                  : expandAttr(true, i, settingsRowKeys);
-              subArrow =
-                i + 1 < maxRowVisible! ? arrowExpanded : arrowCollapsed;
-            }
-            return (
-              <th
-                className="pvtAxisLabel"
-                key={`rowAttr-${i}`}
-                colSpan={isLastRowAttr && mergeTotalLabel ? 2 : undefined}
-                onClick={
-                  isLastRowAttr && mergeTotalLabel
-                    ? totalLabelClickHandler
-                    : undefined
-                }
-              >
-                {displayHeaderCell(
-                  needLabelToggle,
-                  subArrow,
-                  arrowClickHandle,
-                  r,
-                  namesMapping,
-                  settingsAllowRenderHtml,
-                )}
-              </th>
-            );
-          })}
+          {renderRowAttrHeaderCells(settings, mergeTotalLabel)}
           {mergeTotalLabel ? null : (
             <th
               className="pvtTotalLabel"
@@ -1464,17 +1594,31 @@ export function TableRenderer(props: TableRendererProps) {
               onClick={totalLabelClickHandler}
             >
               {t('Total')}
+              {renderResizeHandle('_total')}
+            </th>
+          )}
+          {appendEmptyColHeaders &&
+            settingsVisibleColKeys?.map(ck => (
+              <th
+                key={`emptyCol-${flatKey(ck)}`}
+                className="pvtColLabel"
+              />
+            ))}
+          {appendEmptyColHeaders && rowTotals && (
+            <th key="total" className="pvtTotalLabel">
+              {t('Total')}
+              {renderResizeHandle('_total')}
             </th>
           )}
         </tr>
       );
     },
     [
-      collapseAttr,
-      expandAttr,
       clickHeaderHandler,
       rows,
       tableOptions.clickRowHeaderCallback,
+      renderRowAttrHeaderCells,
+      renderResizeHandle,
     ],
   );
 
@@ -1870,10 +2014,24 @@ export function TableRenderer(props: TableRendererProps) {
     },
   });
 
+  const metricKey = t('Metric');
+  const visibleColAttrEntries = colAttrs
+    .map((c: string, j: number) => ({ attrName: c, attrIdx: j }))
+    .filter(
+      ({ attrName }) => !(tableOptions.hideMetricHeader && attrName === metricKey),
+    );
+  const mergeLastColIntoRowHeader = Boolean(
+    tableOptions.hideColumnHeaderLabels &&
+      visibleColAttrEntries.length > 0 &&
+      rowAttrs.length > 0,
+  );
+  const namesMapping = namesMappingProp || {};
+
   return (
     <Styles
       isDashboardEditMode={isDashboardEditMode()}
       canFreezeRowLabels={rowAttrs.length <= 1}
+      hasCustomWidths={hasCustomWidths}
     >
       <table
         className="pvtTable"
@@ -1882,11 +2040,63 @@ export function TableRenderer(props: TableRendererProps) {
         onMouseLeave={cellTip.onMouseLeave}
         onClickCapture={cellTip.onClickCapture}
       >
+        {hasCustomWidths && (
+          <colgroup>
+            {rowAttrs.map((r: string) => {
+              const w =
+                resolveColumnWidth(mergedWidths, [r, namesMapping[r]]) ?? 110;
+              return <col key={`col-r-${r}`} style={{ width: `${w}px` }} />;
+            })}
+            {colAttrs.length > 0 && rowAttrs.length > 0 && (
+              <col key="col-pad" style={{ width: '1px' }} />
+            )}
+            {visibleColKeys.map((ck: string[]) => {
+              const lastPart = ck[ck.length - 1];
+              const lastAttr = colAttrs[colAttrs.length - 1];
+              const w =
+                resolveColumnWidth(
+                  mergedWidths,
+                  [
+                    flatKey(ck),
+                    lastPart,
+                    namesMapping[lastPart],
+                    lastAttr,
+                    namesMapping[lastAttr],
+                  ],
+                  '_data',
+                ) ?? 90;
+              return (
+                <col key={`col-d-${flatKey(ck)}`} style={{ width: `${w}px` }} />
+              );
+            })}
+            {rowTotals && (
+              <col
+                key="col-total"
+                style={{
+                  width: `${resolveColumnWidth(mergedWidths, ['Total', t('Total')], '_total') ?? 95}px`,
+                }}
+              />
+            )}
+          </colgroup>
+        )}
         <thead>
-          {colAttrs.map((c: string, j: number) =>
-            renderColHeaderRow(c, j, pivotSettings),
+          {visibleColAttrEntries.map(({ attrName, attrIdx }, visibleIdx) =>
+            renderColHeaderRow(
+              attrName,
+              attrIdx,
+              pivotSettings,
+              visibleIdx,
+              visibleColAttrEntries.length,
+              mergeLastColIntoRowHeader &&
+                visibleIdx === visibleColAttrEntries.length - 1,
+            ),
           )}
-          {rowAttrs.length !== 0 && renderRowHeaderRow(pivotSettings)}
+          {rowAttrs.length !== 0 &&
+            !mergeLastColIntoRowHeader &&
+            renderRowHeaderRow(
+              pivotSettings,
+              visibleColAttrEntries.length === 0 && visibleColKeys.length > 0,
+            )}
         </thead>
         <tbody>
           {visibleRowKeys.map((r: string[], i: number) =>

@@ -141,6 +141,12 @@ interface PivotTableCustomizeProps {
   time_grain_sqla?: TimeGranularity;
   granularity_sqla?: string;
   allowRenderHtml?: boolean;
+  /** HSC customization: Tableau-style header hiding & fixed/resizable column widths. */
+  hideMetricHeader?: boolean;
+  hideColumnHeaderLabels?: boolean;
+  hideSortIcons?: boolean;
+  columnWidths?: string;
+  dimensionOrder?: string;
 }
 
 export type PivotTableQueryFormData = QueryFormData &

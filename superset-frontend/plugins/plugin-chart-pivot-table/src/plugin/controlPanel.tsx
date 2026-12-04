@@ -563,6 +563,74 @@ const config: ControlPanelConfig = {
             },
           },
         ],
+        [
+          {
+            name: 'hide_metric_header',
+            config: {
+              type: 'CheckboxControl',
+              label: t('Hide metric header'),
+              renderTrigger: true,
+              default: false,
+              description: t(
+                'Hide the Metric header row from the column header.',
+              ),
+            },
+          },
+        ],
+        [
+          {
+            name: 'hide_column_header_labels',
+            config: {
+              type: 'CheckboxControl',
+              label: t('Hide column header labels'),
+              renderTrigger: true,
+              default: false,
+              description: t(
+                'Hide column axis stub labels (e.g. Metric, Year-Month) and merge row headers onto the bottom column header row.',
+              ),
+            },
+          },
+        ],
+        [
+          {
+            name: 'hide_sort_icons',
+            config: {
+              type: 'CheckboxControl',
+              label: t('Hide column sort icons'),
+              renderTrigger: true,
+              default: false,
+              description: t('Hide sort icon buttons in column headers.'),
+            },
+          },
+        ],
+        [
+          {
+            name: 'column_widths',
+            config: {
+              type: 'TextControl',
+              label: t('Column widths'),
+              renderTrigger: true,
+              default: '',
+              description: t(
+                'Fixed pixel widths as JSON or "name:px" pairs (e.g. {"PJ名": 240, "_data": 90, "_total": 95}). Drag header borders to resize interactively.',
+              ),
+            },
+          },
+        ],
+        [
+          {
+            name: 'dimension_order',
+            config: {
+              type: 'TextControl',
+              label: t('Dimension value order'),
+              renderTrigger: true,
+              default: '',
+              description: t(
+                'Custom value order per dimension as JSON or "dim: v1, v2; ..." (e.g. {"事業投資・技術投資": ["パッケージ投資(GRD・ASS)", "調査開発費(KEN)", "その他"]}).',
+              ),
+            },
+          },
+        ],
       ],
     },
   ],

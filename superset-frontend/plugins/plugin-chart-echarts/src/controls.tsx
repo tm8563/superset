@@ -448,6 +448,19 @@ const sortSeriesAscending: ControlSetItem = {
   },
 };
 
+const seriesOrderControl: ControlSetItem = {
+  name: 'series_order',
+  config: {
+    type: 'TextControl',
+    label: t('Custom Series Order'),
+    default: '',
+    renderTrigger: true,
+    description: t(
+      'Comma-separated list of series names to display first in the given order. Unlisted series follow using Sort Series By.',
+    ),
+  },
+};
+
 export const xAxisLabelRotation = {
   name: 'xAxisLabelRotation',
   config: {
@@ -532,6 +545,7 @@ export const seriesOrderSection: ControlSetRow[] = [
   [<ControlSubSectionHeader>{t('Series Order')}</ControlSubSectionHeader>],
   [sortSeriesType],
   [sortSeriesAscending],
+  [seriesOrderControl],
 ];
 
 export const truncateXAxis: ControlSetItem = {

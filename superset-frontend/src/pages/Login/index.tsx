@@ -215,10 +215,13 @@ export default function Login() {
               onFinish={onFinish}
             >
               <Form.Item<LoginForm>
-                label={<StyledLabel>{t('Username:')}</StyledLabel>}
+                label={<StyledLabel>{t('Email or Employee ID:')}</StyledLabel>}
                 name="username"
                 rules={[
-                  { required: true, message: t('Please enter your username') },
+                  {
+                    required: true,
+                    message: t('Please enter your email or employee ID'),
+                  },
                 ]}
               >
                 <Input

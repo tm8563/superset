@@ -92,7 +92,7 @@ test('should render login form elements', () => {
 
 test('should render username and password labels', () => {
   render(<Login />, { useRedux: true });
-  expect(screen.getByText('Username:')).toBeInTheDocument();
+  expect(screen.getByText('Email or Employee ID:')).toBeInTheDocument();
   expect(screen.getByText('Password:')).toBeInTheDocument();
 });
 

@@ -93,6 +93,20 @@ function UserListModal({
     groups: user?.groups?.map(group => group.id) || [],
   };
 
+  const initialUsername = (user?.username || '').trim();
+  const allowUnchangedNonNumericUsername =
+    isEditMode && initialUsername !== '' && !/^\d+$/.test(initialUsername);
+
+  const normalizeUsername = (value: string) => {
+    if (typeof value !== 'string') {
+      return value;
+    }
+    if (allowUnchangedNonNumericUsername && value.trim() === initialUsername) {
+      return value;
+    }
+    return value.replace(/\D+/g, '');
+  };
+
   return (
     <FormModal
       show={show}
@@ -137,11 +151,36 @@ function UserListModal({
             <FormItem
               name="username"
               label={t('Username')}
-              rules={[{ required: true, message: t('Username is required') }]}
+              normalize={normalizeUsername}
+              rules={[
+                { required: true, message: t('Username is required') },
+                {
+                  validator(_, value) {
+                    const text = typeof value === 'string' ? value.trim() : '';
+                    if (!text) {
+                      return Promise.resolve();
+                    }
+                    if (
+                      allowUnchangedNonNumericUsername &&
+                      text === initialUsername
+                    ) {
+                      return Promise.resolve();
+                    }
+                    if (/^\d+$/.test(text)) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(
+                      new Error(t('Username must contain numbers only')),
+                    );
+                  },
+                },
+              ]}
             >
               <Input
                 name="username"
                 autoComplete="off"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 placeholder={t("Enter the user's username")}
               />
             </FormItem>

@@ -44,6 +44,7 @@ import {
 } from '@superset-ui/core';
 import { styled, useTheme } from '@apache-superset/core/theme';
 import { PivotTable, sortAs } from './react-pivottable';
+import { parseDimensionOrder } from './react-pivottable/dimensionOrder';
 import {
   DateFormatter,
   FilterType,
@@ -260,6 +261,11 @@ export default function PivotTableChart(props: PivotTableProps) {
     onContextMenu,
     timeGrainSqla,
     allowRenderHtml,
+    hideMetricHeader,
+    hideColumnHeaderLabels,
+    hideSortIcons,
+    columnWidths,
+    dimensionOrder,
   } = props;
 
   const theme = useTheme();
@@ -411,12 +417,21 @@ export default function PivotTableChart(props: PivotTableProps) {
     [groupbyColumnsRaw],
   );
 
-  const sorters = useMemo(
-    () => ({
+  const sorters = useMemo(() => {
+    const map: Record<string, ReturnType<typeof sortAs>> = {
       [METRIC_KEY]: sortAs(metricNames),
-    }),
-    [metricNames],
-  );
+    };
+    const customOrders = parseDimensionOrder(dimensionOrder);
+    for (const attr of [...groupbyRows, ...groupbyColumns]) {
+      const label = verboseMap?.[attr];
+      const order =
+        customOrders[attr] || (label ? customOrders[label] : undefined);
+      if (order && order.length > 0) {
+        map[attr] = sortAs(order);
+      }
+    }
+    return map;
+  }, [metricNames, dimensionOrder, groupbyRows, groupbyColumns, verboseMap]);
 
   const [rows, cols] = useMemo(() => {
     let [rows_, cols_] = transposePivot
@@ -722,6 +737,10 @@ export default function PivotTableChart(props: PivotTableProps) {
       rowSubTotals,
       collapseRows,
       tooltipShares,
+      hideMetricHeader,
+      hideColumnHeaderLabels,
+      hideSortIcons,
+      columnWidths,
       highlightHeaderCellsOnHover:
         emitCrossFilters ||
         isFeatureEnabled(FeatureFlag.DrillBy) ||
@@ -744,6 +763,10 @@ export default function PivotTableChart(props: PivotTableProps) {
       metricColorFormatters,
       collapseRows,
       tooltipShares,
+      hideMetricHeader,
+      hideColumnHeaderLabels,
+      hideSortIcons,
+      columnWidths,
       rowTotals,
       rowSubTotals,
       selectedFilters,

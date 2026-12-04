@@ -448,6 +448,7 @@ export default function transformProps(
     labelPosition,
     colorByPrimaryAxis,
     sliceId,
+    seriesOrder,
     sortSeriesType,
     sortSeriesAscending,
     timeGrainSqla,
@@ -848,6 +849,11 @@ export default function transformProps(
     seriesType,
   );
 
+  const resolvedSeriesOrder =
+    seriesOrder ??
+    (chartProps.rawFormData as { series_order?: string } | undefined)
+      ?.series_order;
+
   const [allRawSeries, sortedTotalValues, minPositiveValue] = extractSeries(
     rebasedData,
     {
@@ -859,6 +865,7 @@ export default function transformProps(
       isHorizontal,
       sortSeriesType,
       sortSeriesAscending,
+      seriesOrder: resolvedSeriesOrder,
       xAxisSortSeries,
       xAxisSortSeriesAscending: isDefined(xAxisSortSeries)
         ? xAxisSortAsc

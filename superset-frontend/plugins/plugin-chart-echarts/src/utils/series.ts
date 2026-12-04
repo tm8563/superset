@@ -555,12 +555,21 @@ export function extractShowValueIndexes(
   return result;
 }
 
+export function parseSeriesOrder(seriesOrder?: string | string[]): string[] {
+  if (!seriesOrder) return [];
+  const items = Array.isArray(seriesOrder)
+    ? seriesOrder
+    : String(seriesOrder).split(/[\n,]+/);
+  return items.map(s => String(s).trim()).filter(Boolean);
+}
+
 export function sortAndFilterSeries(
   rows: DataRecord[],
   xAxis: string,
   extraMetricLabels: any[],
   sortSeriesType?: SortSeriesType,
   sortSeriesAscending?: boolean,
+  seriesOrder?: string | string[],
 ): string[] {
   const seriesNames = Object.keys(rows[0])
     .filter(key => key !== xAxis)
@@ -568,37 +577,66 @@ export function sortAndFilterSeries(
 
   let aggregator: (name: string) => { name: string; value: any };
 
+  let baseSorted: string[];
   switch (sortSeriesType) {
     case SortSeriesType.Sum:
       aggregator = name => ({ name, value: sumBy(rows, name) });
+      baseSorted = orderBy(
+        seriesNames.map(aggregator),
+        ['value', 'name'],
+        [sortSeriesAscending ? 'asc' : 'desc', 'asc'],
+      ).map(({ name }) => name);
       break;
     case SortSeriesType.Min:
       aggregator = name => ({ name, value: minBy(rows, name)?.[name] });
+      baseSorted = orderBy(
+        seriesNames.map(aggregator),
+        ['value', 'name'],
+        [sortSeriesAscending ? 'asc' : 'desc', 'asc'],
+      ).map(({ name }) => name);
       break;
     case SortSeriesType.Max:
       aggregator = name => ({ name, value: maxBy(rows, name)?.[name] });
+      baseSorted = orderBy(
+        seriesNames.map(aggregator),
+        ['value', 'name'],
+        [sortSeriesAscending ? 'asc' : 'desc', 'asc'],
+      ).map(({ name }) => name);
       break;
     case SortSeriesType.Avg:
       aggregator = name => ({ name, value: meanBy(rows, name) });
+      baseSorted = orderBy(
+        seriesNames.map(aggregator),
+        ['value', 'name'],
+        [sortSeriesAscending ? 'asc' : 'desc', 'asc'],
+      ).map(({ name }) => name);
       break;
     default: {
       const collator = new Intl.Collator(undefined, {
         numeric: true,
         sensitivity: 'base',
       });
-      return seriesNames.sort((a, b) =>
+      baseSorted = seriesNames.sort((a, b) =>
         sortSeriesAscending ? collator.compare(a, b) : collator.compare(b, a),
       );
+      break;
     }
   }
 
-  const sortedValues = seriesNames.map(aggregator);
-
-  return orderBy(
-    sortedValues,
-    ['value', 'name'],
-    [sortSeriesAscending ? 'asc' : 'desc', 'asc'],
-  ).map(({ name }) => name);
+  const customOrder = parseSeriesOrder(seriesOrder);
+  if (customOrder.length === 0) {
+    return baseSorted;
+  }
+  const available = new Set(baseSorted);
+  const pinned: string[] = [];
+  const seen = new Set<string>();
+  for (const name of customOrder) {
+    if (available.has(name) && !seen.has(name)) {
+      pinned.push(name);
+      seen.add(name);
+    }
+  }
+  return [...pinned, ...baseSorted.filter(name => !seen.has(name))];
 }
 
 /**
@@ -767,6 +805,7 @@ export function extractSeries(
     isHorizontal?: boolean;
     sortSeriesType?: SortSeriesType;
     sortSeriesAscending?: boolean;
+    seriesOrder?: string | string[];
     xAxisSortSeries?: XAxisSortSeries;
     xAxisSortSeriesAscending?: boolean;
     xAxisType?: AxisType;
@@ -782,6 +821,7 @@ export function extractSeries(
     isHorizontal = false,
     sortSeriesType,
     sortSeriesAscending,
+    seriesOrder,
     xAxisSortSeries,
     xAxisSortSeriesAscending,
     xAxisType,
@@ -812,6 +852,7 @@ export function extractSeries(
     extraMetricLabels,
     sortSeriesType,
     sortSeriesAscending,
+    seriesOrder,
   );
   const sortedRows =
     isDefined(xAxisSortSeries) && isDefined(xAxisSortSeriesAscending)
