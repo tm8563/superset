@@ -14,11 +14,14 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+from superset.integrations.teams import models as teams_models  # noqa: F401
+
 from . import (  # noqa: F401
     # AI Studio models are imported here so SQLAlchemy/Alembic see them during
     # normal Superset application startup. The feature remains disabled until
     # explicitly enabled in deployment configuration.
     ai_studio,
+    canvas,
     core,
     dynamic_plugins,
     purge_audit_log,

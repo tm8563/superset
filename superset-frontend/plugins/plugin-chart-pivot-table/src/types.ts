@@ -110,6 +110,7 @@ interface PivotTableCustomizeProps {
    * pivot cell hover card.
    */
   tooltipShares?: boolean;
+  hideEmptyColumns?: boolean;
   valueFormat: string;
   currencyFormat: Currency;
   currencyCodeColumn?: string;
@@ -150,6 +151,8 @@ interface PivotTableCustomizeProps {
   totalLabel?: string;
   subtotalLabel?: string;
   outerSubtotalLabel?: string;
+  defaultRowExpansionDepth?: number;
+  defaultColExpansionDepth?: number;
 }
 
 export type PivotTableQueryFormData = QueryFormData &

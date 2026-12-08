@@ -215,6 +215,7 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     rowSubTotals,
     collapseRows,
     tooltipShares,
+    hideEmptyColumns = true,
     valueFormat,
     dateFormat,
     metricsLayout,
@@ -232,6 +233,8 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     totalLabel,
     subtotalLabel,
     outerSubtotalLabel,
+    defaultRowExpansionDepth = 0,
+    defaultColExpansionDepth = 0,
   } = pivotFormData;
   const { selectedFilters } = filterState;
 
@@ -352,6 +355,7 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     rowSubTotals,
     collapseRows: Boolean(collapseRows),
     tooltipShares: Boolean(tooltipShares),
+    hideEmptyColumns,
     valueFormat,
     currencyFormat,
     currencyCodeColumn,
@@ -385,5 +389,7 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     outerSubtotalLabel: String(
       outerSubtotalLabel ?? rawFormData.outer_subtotal_label ?? '',
     ),
+    defaultRowExpansionDepth,
+    defaultColExpansionDepth,
   };
 }

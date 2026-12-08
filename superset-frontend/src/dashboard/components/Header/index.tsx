@@ -33,6 +33,7 @@ import { t } from '@apache-superset/core/translation';
 import { Global } from '@emotion/react';
 import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { bindActionCreators } from 'redux';
+import { VisuallyHidden } from 'src/components/Accessibility';
 import { LOG_ACTIONS_TOGGLE_EDIT_DASHBOARD } from 'src/logger/LogUtils';
 import { Icons } from '@superset-ui/core/components/Icons';
 import {
@@ -72,6 +73,7 @@ import {
 import { PageHeaderWithActions } from '@superset-ui/core/components/PageHeaderWithActions';
 import { useUnsavedChangesPrompt } from 'src/hooks/useUnsavedChangesPrompt';
 import { selectIsDashboardVersionPreviewActive } from 'src/features/versionHistory/reducer';
+import { VERSION_HISTORY_TRIGGER_IDS } from 'src/features/versionHistory/constants';
 import DashboardEmbedModal from '../EmbeddedModal';
 import OverwriteConfirm from '../OverwriteConfirm';
 import {
@@ -104,11 +106,15 @@ import { logEvent } from '../../../logger/actions';
 import { dashboardInfoChanged } from '../../actions/dashboardInfo';
 import { ChartState } from 'src/explore/types';
 import { useChartIds } from '../../util/charts/useChartIds';
+import isDashboardLoading from '../../util/isDashboardLoading';
 import { useDashboardMetadataBar } from './useDashboardMetadataBar';
 import { useHeaderActionsMenu } from './useHeaderActionsDropdownMenu';
 import { useHeaderAutoRefresh } from './useHeaderAutoRefresh';
-import AutoRefreshIndicator from '../AutoRefreshIndicator';
+import { AutoRefreshIndicator } from '../AutoRefreshIndicator';
 import { RefreshButton } from '../RefreshButton';
+import ViewListExtension from 'src/components/ViewListExtension';
+import { ViewLocations } from 'src/core/viewLocations';
+import { registerDashboardSaveHandle } from 'src/core/dashboard';
 
 type DashboardPropertiesUpdate = {
   slug?: string;
@@ -304,6 +310,8 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
     maxUndoHistoryExceeded,
     editMode,
     lastModifiedTime,
+    localizedTitle,
+    localizedTitleFor,
   } = useSelector(
     (state: HeaderRootState) => ({
       expandedSlices: state.dashboardState.expandedSlices ?? {},
@@ -319,15 +327,13 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
       maxUndoHistoryExceeded: !!state.dashboardState.maxUndoHistoryExceeded,
       editMode: !!state.dashboardState.editMode,
       lastModifiedTime: state.lastModifiedTime ?? 0,
+      localizedTitle: state.dashboardState.localizedTitle,
+      localizedTitleFor: state.dashboardState.localizedTitleFor,
     }),
     shallowEqual,
   );
   const isLoading = useSelector((state: HeaderRootState) =>
-    Object.values(state.charts).some(chart => {
-      const start = chart.chartUpdateStartTime ?? 0;
-      const end = chart.chartUpdateEndTime ?? 0;
-      return start > end;
-    }),
+    isDashboardLoading(state.charts),
   );
   const ctrlYTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ctrlZTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -545,6 +551,15 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
     dashboardInfo.description,
   ]);
 
+  // Lends this header's own Save to the `dashboard` namespace, so an
+  // extension can commit the author's edits before acting on them. Scoped to
+  // edit mode, where `dashboard.save()` means what pressing Save means.
+  useEffect(() => {
+    if (!editMode) return undefined;
+    const registration = registerDashboardSaveHandle(overwriteDashboard);
+    return () => registration.dispose();
+  }, [editMode, overwriteDashboard]);
+
   const {
     showModal: showUnsavedChangesModal,
     setShowModal: setShowUnsavedChangesModal,
@@ -651,14 +666,31 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
 
   const editableTitleProps = useMemo(
     () => ({
-      title: dashboardTitle,
+      // Editing operates on the canonical title; display localizes.
+      // The translation belongs to the title it was resolved for. After a
+      // rename it is stale, so fall back to the canonical title until a reload
+      // supplies a fresh one -- and it becomes valid again if the rename is
+      // undone.
+      title:
+        editMode || localizedTitleFor !== dashboardTitle
+          ? dashboardTitle
+          : (localizedTitle ?? dashboardTitle),
       canEdit: userCanEdit && editMode,
       onSave: handleChangeText,
       placeholder: t('Add the name of the dashboard'),
       label: t('Dashboard title'),
       showTooltip: false,
+      // Matches dashboard_title Column(String(500)) / schema Length(0, 500)
+      maxLength: 500,
     }),
-    [dashboardTitle, editMode, handleChangeText, userCanEdit],
+    [
+      dashboardTitle,
+      localizedTitle,
+      localizedTitleFor,
+      editMode,
+      handleChangeText,
+      userCanEdit,
+    ],
   );
 
   const certifiedBadgeProps = useMemo(
@@ -708,6 +740,10 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
         />
       ),
       !editMode && !isEmbedded && !isMobile && metadataBar,
+      <ViewListExtension
+        key="dashboard-header-extension"
+        viewId={ViewLocations.dashboard.header}
+      />,
     ],
     [
       boundActionCreators.savePublished,
@@ -742,6 +778,7 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
                       onClick={
                         undoLength > 0 ? boundActionCreators.onUndo : undefined
                       }
+                      aria-label={t('Undo the action')}
                     >
                       <Icons.Undo
                         css={[
@@ -751,6 +788,7 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
                         ]}
                         data-test="undo-action"
                         iconSize="xl"
+                        aria-hidden
                       />
                     </StyledUndoRedoButton>
                   </Tooltip>
@@ -764,6 +802,7 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
                       onClick={
                         redoLength > 0 ? boundActionCreators.onRedo : undefined
                       }
+                      aria-label={t('Redo the action')}
                     >
                       <Icons.Redo
                         css={[
@@ -773,6 +812,7 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
                         ]}
                         data-test="redo-action"
                         iconSize="xl"
+                        aria-hidden
                       />
                     </StyledUndoRedoButton>
                   </Tooltip>
@@ -801,6 +841,9 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
                   <Icons.SaveOutlined iconSize="m" />
                   {t('Save')}
                 </Button>
+                <ViewListExtension
+                  viewId={ViewLocations.dashboard.editActions}
+                />
               </div>
             )}
           </div>
@@ -894,6 +937,9 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
       data-test-id={dashboardInfo.id}
       className="dashboard-header-container"
     >
+      <VisuallyHidden as="h1">
+        {editableTitleProps.title || t('Dashboard')}
+      </VisuallyHidden>
       <PageHeaderWithActions
         editableTitleProps={editableTitleProps}
         certificatiedBadgeProps={certifiedBadgeProps}
@@ -936,6 +982,7 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
           disabled: isVersionPreviewActive,
         }}
         additionalActionsMenu={menu}
+        actionsTriggerId={VERSION_HISTORY_TRIGGER_IDS.dashboard}
         showFaveStar={!!(user?.userId && dashboardInfo?.id && !isMobile)}
         showTitlePanelItems
       />
