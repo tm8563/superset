@@ -53,6 +53,31 @@ import {
   EchartsHistogramChartPlugin,
   EchartsRadarChartPlugin,
   EchartsFunnelChartPlugin,
+  EchartsPackedBubblesChartPlugin,
+  EchartsParetoChartPlugin,
+  EchartsSlopeChartPlugin,
+  EchartsCircleViewChartPlugin,
+  EchartsPopulationPyramidChartPlugin,
+  EchartsLollipopChartPlugin,
+  EchartsDumbbellChartPlugin,
+  EchartsDualAxisComboChartPlugin,
+  HighlightTableChartPlugin,
+  EchartsBumpChartPlugin,
+  EchartsRibbonChartPlugin,
+  EchartsDotPlotChartPlugin,
+  MultiRowCardChartPlugin,
+  EchartsViolinPlotChartPlugin,
+  EchartsErrorBarChartPlugin,
+  EchartsStreamgraphChartPlugin,
+  EchartsSpanChartPlugin,
+  EchartsMarimekkoChartPlugin,
+  WaffleChartPlugin,
+  VennDiagramChartPlugin,
+  BarChartRaceChartPlugin,
+  SmartNarrativeChartPlugin,
+  SmallMultiplesChartPlugin,
+  PlayAxisChartPlugin,
+  HexTileMapChartPlugin,
   EchartsSankeyChartPlugin,
   EchartsTreemapChartPlugin,
   EchartsMixedTimeseriesChartPlugin,
@@ -85,7 +110,7 @@ import { PivotTableChartPlugin as PivotTableChartPluginV2 } from '@superset-ui/p
 import { HandlebarsChartPlugin } from '@superset-ui/plugin-chart-handlebars';
 import { ChartCustomizationPlugins, FilterPlugins } from 'src/constants';
 import AgGridTableChartPlugin from '@superset-ui/plugin-chart-ag-grid-table';
-import EnterpriseTableChartPlugin from '@superset-ui/plugin-chart-enterprise-table';
+import { EnterpriseTableChartPlugin } from '@superset-ui/plugin-chart-enterprise-table';
 import TimeTableChartPlugin from '../TimeTable';
 
 export default class MainPreset extends Preset {
@@ -121,6 +146,57 @@ export default class MainPreset extends Preset {
         new ChordChartPlugin().configure({ key: VizType.Chord }),
         new CountryMapChartPlugin().configure({ key: VizType.CountryMap }),
         new EchartsFunnelChartPlugin().configure({ key: VizType.Funnel }),
+        new EchartsPackedBubblesChartPlugin().configure({
+          key: VizType.PackedBubbles,
+        }),
+        new EchartsParetoChartPlugin().configure({ key: VizType.Pareto }),
+        new EchartsSlopeChartPlugin().configure({ key: VizType.Slope }),
+        new EchartsCircleViewChartPlugin().configure({
+          key: VizType.CircleView,
+        }),
+        new EchartsPopulationPyramidChartPlugin().configure({
+          key: VizType.PopulationPyramid,
+        }),
+        new EchartsLollipopChartPlugin().configure({ key: VizType.Lollipop }),
+        new EchartsDumbbellChartPlugin().configure({ key: VizType.Dumbbell }),
+        new EchartsDualAxisComboChartPlugin().configure({
+          key: VizType.DualAxisCombo,
+        }),
+        new HighlightTableChartPlugin().configure({
+          key: VizType.HighlightTable,
+        }),
+        new EchartsBumpChartPlugin().configure({ key: VizType.Bump }),
+        new EchartsRibbonChartPlugin().configure({ key: VizType.Ribbon }),
+        new EchartsDotPlotChartPlugin().configure({ key: VizType.DotPlot }),
+        new MultiRowCardChartPlugin().configure({
+          key: VizType.MultiRowCard,
+        }),
+        new EchartsViolinPlotChartPlugin().configure({
+          key: VizType.ViolinPlot,
+        }),
+        new EchartsErrorBarChartPlugin().configure({ key: VizType.ErrorBar }),
+        new EchartsStreamgraphChartPlugin().configure({
+          key: VizType.Streamgraph,
+        }),
+        new EchartsSpanChartPlugin().configure({ key: VizType.SpanChart }),
+        new EchartsMarimekkoChartPlugin().configure({
+          key: VizType.Marimekko,
+        }),
+        new WaffleChartPlugin().configure({ key: VizType.Waffle }),
+        new VennDiagramChartPlugin().configure({
+          key: VizType.VennDiagram,
+        }),
+        new BarChartRaceChartPlugin().configure({
+          key: VizType.BarChartRace,
+        }),
+        new SmartNarrativeChartPlugin().configure({
+          key: VizType.SmartNarrative,
+        }),
+        new SmallMultiplesChartPlugin().configure({
+          key: VizType.SmallMultiples,
+        }),
+        new PlayAxisChartPlugin().configure({ key: VizType.PlayAxis }),
+        new HexTileMapChartPlugin().configure({ key: VizType.HexTileMap }),
         new EchartsSankeyChartPlugin().configure({ key: VizType.Sankey }),
         new EchartsTreemapChartPlugin().configure({ key: VizType.Treemap }),
         new EchartsGanttChartPlugin().configure({ key: VizType.Gantt }),

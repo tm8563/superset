@@ -112,6 +112,12 @@ export interface HscThemeBundle {
   preset_id: string;
   light: HscModeTokens;
   dark: HscModeTokens;
+  /** User-selected interface font family (CSS stack) and base size (px). */
+  font_family?: string;
+  font_family_key?: string;
+  font_size?: number;
+  font_size_key?: string;
+  font_scale?: number;
 }
 
 const HSC_THEME_STORAGE_KEY = 'hsc-theme-bundle';
@@ -312,7 +318,10 @@ export class ThemeController {
     const nextJson = bundle ? JSON.stringify(bundle) : '';
     if (prevJson === nextJson) return;
     this.hscThemeBundle = bundle;
-    if (bundle?.light?.accent && /^#[0-9A-Fa-f]{6}$/.test(bundle.light.accent)) {
+    if (
+      bundle?.light?.accent &&
+      /^#[0-9A-Fa-f]{6}$/.test(bundle.light.accent)
+    ) {
       this.userAccentColor = bundle.light.accent;
     }
     try {
@@ -329,8 +338,9 @@ export class ThemeController {
 
   private bootstrapHscThemeBundle(): void {
     try {
-      const injected = (window as unknown as { __HSC_THEME__?: { bundle?: HscThemeBundle } })
-        .__HSC_THEME__?.bundle;
+      const injected = (
+        window as unknown as { __HSC_THEME__?: { bundle?: HscThemeBundle } }
+      ).__HSC_THEME__?.bundle;
       if (injected && injected.light && injected.dark) {
         this.hscThemeBundle = injected;
         if (injected.light.accent) {
@@ -391,6 +401,18 @@ export class ThemeController {
     r.setProperty('--hsc-accent-ink', pal.accent_ink);
     r.setProperty('--hsc-nav-active-bg', pal.nav_active_bg || pal.accent_soft);
     r.setProperty('--hsc-avatar-bg', pal.avatar_bg);
+    if (this.hscThemeBundle?.font_family) {
+      r.setProperty('--hsc-font-family', this.hscThemeBundle.font_family);
+    }
+    if (this.hscThemeBundle?.font_size) {
+      const size = this.hscThemeBundle.font_size;
+      r.setProperty('--hsc-font-size', `${size}px`);
+      r.setProperty(
+        '--hsc-font-scale',
+        String(this.hscThemeBundle.font_scale ?? size / 16),
+      );
+      if (document.body) document.body.style.fontSize = `${size}px`;
+    }
     if (pal.danger_fg) r.setProperty('--hsc-danger-fg', pal.danger_fg);
     if (pal.danger_bg) r.setProperty('--hsc-danger-bg', pal.danger_bg);
   }
@@ -401,7 +423,7 @@ export class ThemeController {
   } {
     const pal = this.resolveHscPalette();
     if (pal) {
-      const hscTokens: Record<string, string> = {
+      const hscTokens: Record<string, string | number> = {
         colorPrimary: pal.accent,
         colorLink: pal.accent,
         colorLinkHover: pal.accent_hover,
@@ -425,6 +447,16 @@ export class ThemeController {
       if (pal.info_bg) hscTokens.colorInfoBg = pal.info_bg;
       if (pal.badge_live_fg) hscTokens.colorSuccess = pal.badge_live_fg;
       if (pal.badge_live_bg) hscTokens.colorSuccessBg = pal.badge_live_bg;
+      if (this.hscThemeBundle?.font_family) {
+        hscTokens.fontFamily = this.hscThemeBundle.font_family;
+      }
+      const hscFontSize = this.hscThemeBundle?.font_size;
+      if (hscFontSize) {
+        hscTokens.fontSize = hscFontSize;
+        hscTokens.fontSizeSM = Math.max(11, hscFontSize - 2);
+        hscTokens.fontSizeLG = hscFontSize + 2;
+        hscTokens.fontSizeXL = hscFontSize + 4;
+      }
       return {
         config: {
           ...theme,
