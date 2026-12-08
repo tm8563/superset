@@ -805,40 +805,38 @@ export default function PortalSidebar({
         </>
       )}
 
-      {nav.can_manage_dashboards && (
-        <>
-          <SectionLabel>{nav.labels.workspace || t('Workspace')}</SectionLabel>
-          {renderLink(
-            'ws-dashboards',
-            '/dashboard/list/',
-            nav.labels.dashboards || t('Dashboards'),
-            <NavIcon name="dashboards" />,
-            isDashActive,
+      <>
+        <SectionLabel>{nav.labels.workspace || t('Workspace')}</SectionLabel>
+        {renderLink(
+          'ws-dashboards',
+          '/dashboard/list/',
+          nav.labels.dashboards || t('Dashboards'),
+          <NavIcon name="dashboards" />,
+          isDashActive,
+        )}
+        {renderLink(
+          'ws-charts',
+          '/chart/list/',
+          nav.labels.charts || t('Charts'),
+          <NavIcon name="charts" />,
+          isChartsActive,
+        )}
+        {renderLink(
+          'ws-datasets',
+          '/tablemodelview/list/',
+          nav.labels.datasets || t('Datasets'),
+          <NavIcon name="datasets" />,
+          isDatasetsActive,
+        )}
+        {nav.can_use_sqllab &&
+          renderLink(
+            'ws-sqllab',
+            '/sqllab/',
+            nav.labels.sql_lab || t('SQL Lab'),
+            <NavIcon name="sql" />,
+            isSqlLabActive,
           )}
-          {renderLink(
-            'ws-charts',
-            '/chart/list/',
-            nav.labels.charts || t('Charts'),
-            <NavIcon name="charts" />,
-            isChartsActive,
-          )}
-          {renderLink(
-            'ws-datasets',
-            '/tablemodelview/list/',
-            nav.labels.datasets || t('Datasets'),
-            <NavIcon name="datasets" />,
-            isDatasetsActive,
-          )}
-          {nav.can_use_sqllab &&
-            renderLink(
-              'ws-sqllab',
-              '/sqllab/',
-              nav.labels.sql_lab || t('SQL Lab'),
-              <NavIcon name="sql" />,
-              isSqlLabActive,
-            )}
-        </>
-      )}
+      </>
 
       {nav.is_admin && (
         <>
