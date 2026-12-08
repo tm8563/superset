@@ -57,7 +57,12 @@ import {
   SAVE_TYPE_OVERWRITE,
   DASHBOARD_POSITION_DATA_LIMIT,
   DASHBOARD_HEADER_ID,
+  DashboardStandaloneMode,
 } from 'src/dashboard/util/constants';
+import { URL_PARAMS } from 'src/constants';
+import { getUrlParam } from 'src/utils/urlUtils';
+import { ensureAppRoot } from 'src/utils/navigationUtils';
+import { useHscNavContext } from 'src/features/home/PortalSidebar';
 import { TagType, TagTypeEnum } from 'src/components/Tag/TagType';
 import ReportModal from 'src/features/reports/ReportModal';
 import {
@@ -214,6 +219,31 @@ const saveBtnStyle = (theme: SupersetTheme) => css`
   }
 `;
 
+const StandaloneHeaderHomeLink = styled.a`
+  ${({ theme }) => css`
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid ${theme.colorBorder};
+    background: ${theme.colorBgContainer};
+    color: ${theme.colorText};
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    margin-right: 8px;
+    transition:
+      border-color 0.16s ease,
+      color 0.16s ease;
+
+    &:hover {
+      border-color: ${theme.colorPrimary};
+      color: ${theme.colorPrimary};
+    }
+  `}
+`;
+
 const discardBtnStyle = (theme: SupersetTheme) => css`
   min-width: ${theme.sizeUnit * 22}px;
   height: ${theme.sizeUnit * 8}px;
@@ -234,6 +264,8 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
   const dispatch = useDispatch();
   const theme = useTheme();
   const isMobile = useIsMobile();
+  const standaloneMode = getUrlParam(URL_PARAMS.standalone);
+  const nav = useHscNavContext();
   const [didNotifyMaxUndoHistoryToast, setDidNotifyMaxUndoHistoryToast] =
     useState(false);
   const [emphasizeUndo, setEmphasizeUndo] = useState(false);
@@ -867,19 +899,34 @@ const Header = ({ onOpenMobileFilters }: HeaderComponentProps): JSX.Element => {
         certificatiedBadgeProps={certifiedBadgeProps}
         faveStarProps={faveStarProps}
         leftPanelItems={
-          onOpenMobileFilters && (
-            <Button
-              buttonStyle="link"
-              aria-label={t('Open filters')}
-              onClick={onOpenMobileFilters}
-              data-test="mobile-filters-trigger"
-            >
-              <Icons.FilterOutlined
-                iconColor={theme.colorPrimary}
-                iconSize="l"
-              />
-            </Button>
-          )
+          (standaloneMode === DashboardStandaloneMode.HideNav && !isEmbedded) ||
+          onOpenMobileFilters ? (
+            <>
+              {standaloneMode === DashboardStandaloneMode.HideNav &&
+                !isEmbedded && (
+                  <StandaloneHeaderHomeLink
+                    href={ensureAppRoot('/homepage/')}
+                    data-test="hsc-standalone-header-home"
+                  >
+                    <Icons.LeftOutlined iconSize="xs" />
+                    <span>{nav.labels.home || t('Home')}</span>
+                  </StandaloneHeaderHomeLink>
+                )}
+              {onOpenMobileFilters && (
+                <Button
+                  buttonStyle="link"
+                  aria-label={t('Open filters')}
+                  onClick={onOpenMobileFilters}
+                  data-test="mobile-filters-trigger"
+                >
+                  <Icons.FilterOutlined
+                    iconColor={theme.colorPrimary}
+                    iconSize="l"
+                  />
+                </Button>
+              )}
+            </>
+          ) : undefined
         }
         titlePanelAdditionalItems={titlePanelAdditionalItems}
         rightPanelAdditionalItems={rightPanelAdditionalItems}

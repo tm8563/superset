@@ -266,6 +266,9 @@ export default function PivotTableChart(props: PivotTableProps) {
     hideSortIcons,
     columnWidths,
     dimensionOrder,
+    totalLabel,
+    subtotalLabel,
+    outerSubtotalLabel,
   } = props;
 
   const theme = useTheme();
@@ -741,6 +744,9 @@ export default function PivotTableChart(props: PivotTableProps) {
       hideColumnHeaderLabels,
       hideSortIcons,
       columnWidths,
+      totalLabel,
+      subtotalLabel,
+      outerSubtotalLabel,
       highlightHeaderCellsOnHover:
         emitCrossFilters ||
         isFeatureEnabled(FeatureFlag.DrillBy) ||
@@ -767,6 +773,9 @@ export default function PivotTableChart(props: PivotTableProps) {
       hideColumnHeaderLabels,
       hideSortIcons,
       columnWidths,
+      totalLabel,
+      subtotalLabel,
+      outerSubtotalLabel,
       rowTotals,
       rowSubTotals,
       selectedFilters,

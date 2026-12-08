@@ -229,6 +229,9 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     hideSortIcons,
     columnWidths,
     dimensionOrder,
+    totalLabel,
+    subtotalLabel,
+    outerSubtotalLabel,
   } = pivotFormData;
   const { selectedFilters } = filterState;
 
@@ -377,5 +380,10 @@ export default function transformProps(chartProps: ChartProps<QueryFormData>) {
     hideSortIcons: Boolean(hideSortIcons ?? rawFormData.hide_sort_icons),
     columnWidths: String(columnWidths ?? rawFormData.column_widths ?? ''),
     dimensionOrder: String(dimensionOrder ?? rawFormData.dimension_order ?? ''),
+    totalLabel: String(totalLabel ?? rawFormData.total_label ?? ''),
+    subtotalLabel: String(subtotalLabel ?? rawFormData.subtotal_label ?? ''),
+    outerSubtotalLabel: String(
+      outerSubtotalLabel ?? rawFormData.outer_subtotal_label ?? '',
+    ),
   };
 }

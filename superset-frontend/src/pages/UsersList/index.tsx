@@ -19,12 +19,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { t } from '@apache-superset/core/translation';
+import { SupersetClient } from '@superset-ui/core';
 import { useListViewResource } from 'src/views/CRUD/hooks';
 import SubMenu, { SubMenuProps } from 'src/features/home/SubMenu';
 import { ActionsBar, ActionProps } from 'src/components/ListView/ActionsBar';
 import {
   Tooltip,
   Icons,
+  Avatar,
   DeleteModal,
   ConfirmStatusChange,
 } from '@superset-ui/core/components';
@@ -42,6 +44,7 @@ import {
 import { useToasts } from 'src/components/MessageToasts/withToasts';
 import { deleteUser } from 'src/features/users/utils';
 import { fetchPaginatedData } from 'src/utils/fetchOptions';
+import { ensureAppRoot } from 'src/utils/navigationUtils';
 import type { UsersListProps, Group, Role, UserObject } from './types';
 
 const PAGE_SIZE = 25;
@@ -97,6 +100,7 @@ function UsersList({ user }: UsersListProps) {
   });
   const [roles, setRoles] = useState<Role[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const [avatarUrls, setAvatarUrls] = useState<Record<string, string>>({});
   const loginCountStats = useMemo(() => {
     if (!users || users.length === 0) return { min: 0, max: 0 };
 
@@ -148,6 +152,31 @@ function UsersList({ user }: UsersListProps) {
     fetchGroups();
   }, [fetchGroups]);
 
+  useEffect(() => {
+    const ids = (users || []).map(user => user.id).filter(Boolean);
+    if (ids.length === 0) {
+      setAvatarUrls({});
+      return undefined;
+    }
+    let active = true;
+    SupersetClient.get({
+      endpoint: `/hsc/profile-pics?ids=${ids.join(',')}`,
+    })
+      .then(({ json }) => {
+        if (active) {
+          setAvatarUrls(json?.avatars || {});
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAvatarUrls({});
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [users]);
+
   const handleUserDelete = async ({ id, username }: UserObject) => {
     try {
       await deleteUser(id);
@@ -186,6 +215,24 @@ function UsersList({ user }: UsersListProps) {
   const initialSort = [{ id: 'username', desc: true }];
   const columns = useMemo(
     () => [
+      {
+        accessor: 'id',
+        id: 'avatar',
+        Header: t('Avatar'),
+        size: 'sm',
+        disableSortBy: true,
+        Cell: ({ row: { original } }: any) => {
+          const avatarUrl = avatarUrls[String(original.id)];
+          return (
+            <Avatar
+              size={32}
+              src={avatarUrl ? ensureAppRoot(avatarUrl) : undefined}
+              icon={<Icons.UserOutlined />}
+              alt={original.username}
+            />
+          );
+        },
+      },
       {
         accessor: 'first_name',
         id: 'first_name',
@@ -364,7 +411,7 @@ function UsersList({ user }: UsersListProps) {
         size: 'xl',
       },
     ],
-    [isAdmin],
+    [avatarUrls, isAdmin],
   );
 
   const subMenuButtons: SubMenuProps['buttons'] = [];

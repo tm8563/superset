@@ -24,15 +24,48 @@ import { Card, Typography } from '@superset-ui/core/components';
 // signed-out auth screen renders the same card.
 export const StyledCard = styled(Card)`
   ${({ theme }) => css`
-    max-width: 400px;
+    max-width: 420px;
     width: 100%;
-    margin-top: ${theme.marginXL}px;
-    color: ${theme.colorBgContainer};
-    background: ${theme.colorBgBase};
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid ${theme.colorBorderSecondary};
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+    background: ${theme.colorBgContainer};
+
+    .ant-card-head {
+      background: var(--hsc-header-bg, #1a2744);
+      border-bottom: 1px solid var(--hsc-header-border, rgba(255, 255, 255, 0.14));
+      padding: 14px 20px;
+    }
+
+    .ant-card-head-title {
+      color: #ffffff;
+    }
+
+    .ant-card-body {
+      padding: 22px 24px 24px;
+    }
+
     .ant-form-item-label label {
-      color: ${theme.colorPrimary};
+      color: ${theme.colorText};
+      font-weight: 600;
     }
   `}
+`;
+
+export const BrandLoginHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+`;
+
+export const BrandLogoChip = styled.span`
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 7px;
+  padding: 5px 11px;
 `;
 
 export const StyledLabel = styled(Typography.Text)`

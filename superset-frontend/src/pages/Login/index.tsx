@@ -38,9 +38,15 @@ import {
 } from 'src/components/MessageToasts/actions';
 import { useDispatch } from 'react-redux';
 import getBootstrapData from 'src/utils/getBootstrapData';
+import { ensureStaticPrefix } from 'src/utils/assetUrl';
 import { ensureAppRoot } from 'src/utils/navigationUtils';
 import { RoutePaths } from 'src/views/routePaths';
-import { StyledCard, StyledLabel } from './styles';
+import {
+  BrandLoginHeader,
+  BrandLogoChip,
+  StyledCard,
+  StyledLabel,
+} from './styles';
 
 type OAuthProvider = {
   name: string;
@@ -161,10 +167,31 @@ export default function Login() {
       data-test="login-form"
       css={css`
         width: 100%;
-        height: calc(100vh - 200px);
+        min-height: calc(100vh - 64px);
+        padding: 24px 16px;
+        box-sizing: border-box;
       `}
     >
-      <StyledCard title={t('Sign in')} padded>
+      <StyledCard
+        title={
+          <BrandLoginHeader>
+            <BrandLogoChip>
+              <img
+                src={ensureStaticPrefix(
+                  (window as unknown as { __HSC_THEME__?: { logo_url?: string } })
+                    .__HSC_THEME__?.logo_url || '/hsc/assets/logo-portal.svg',
+                )}
+                alt="RYOBI LAO"
+                style={{ height: 20, width: 'auto', display: 'block' }}
+              />
+            </BrandLogoChip>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+              {t('Sign in')}
+            </span>
+          </BrandLoginHeader>
+        }
+        padded
+      >
         {authType === AuthType.AuthOID && (
           <Flex justify="center" vertical gap="middle">
             <Form layout="vertical" requiredMark="optional" form={form}>

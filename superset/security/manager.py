@@ -3714,11 +3714,16 @@ class SupersetSecurityManager(  # pylint: disable=too-many-public-methods
             pvm for pvm in self._get_all_pvms() if not self._is_legacy_password_pvm(pvm)
         ]
 
-        # Creating default roles
+        # Creating default roles. HSC deployment: Alpha/Gamma/sql_lab are
+        # legacy upstream tiers; this deployment uses the custom Dashboard
+        # Editor/Dashboard Viewer roles. Do not recreate the legacy roles on
+        # every `superset init` after an operator removes them. Set
+        # HSC_SYNC_LEGACY_ROLES=True to opt back into upstream seeding.
         self.set_role("Admin", self._is_admin_pvm, pvms)
-        self.set_role("Alpha", self._is_alpha_pvm, pvms)
-        self.set_role("Gamma", self._is_gamma_pvm, pvms)
-        self.set_role("sql_lab", self._is_sql_lab_pvm, pvms)
+        if get_conf().get("HSC_SYNC_LEGACY_ROLES", False):
+            self.set_role("Alpha", self._is_alpha_pvm, pvms)
+            self.set_role("Gamma", self._is_gamma_pvm, pvms)
+            self.set_role("sql_lab", self._is_sql_lab_pvm, pvms)
 
         # Configure public role
         # If PUBLIC_ROLE_LIKE is "Public", use the built-in Public role with

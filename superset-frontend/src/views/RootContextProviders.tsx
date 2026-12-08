@@ -26,13 +26,21 @@ import { HTML5Backend } from 'react-dnd-html5-backend';
 import { DynamicPluginProvider } from 'src/components';
 import { EmbeddedUiConfigProvider } from 'src/components/UiConfigContext';
 import { SupersetThemeProvider } from 'src/theme/ThemeProvider';
-import { ThemeController } from 'src/theme/ThemeController';
+import { HscThemeBundle, ThemeController } from 'src/theme/ThemeController';
 import { store } from './store';
 import '../preamble';
 import querystring from 'query-string';
 
 const themeController = new ThemeController();
 const extensionsRegistry = getExtensionsRegistry();
+
+export function setHscUserAccent(accent: string | null): void {
+  themeController.setAccentColor(accent);
+}
+
+export function setHscThemeBundle(bundle: HscThemeBundle | null): void {
+  themeController.setHscThemeBundle(bundle);
+}
 
 export const RootContextProviders: React.FC<{ children?: React.ReactNode }> = ({
   children,

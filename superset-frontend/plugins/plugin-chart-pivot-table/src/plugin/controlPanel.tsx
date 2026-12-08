@@ -631,6 +631,44 @@ const config: ControlPanelConfig = {
             },
           },
         ],
+        [
+          {
+            name: 'total_label',
+            config: {
+              type: 'TextControl',
+              label: t('Total label'),
+              renderTrigger: true,
+              default: '',
+              description: t('Custom label replacing Total (e.g. 総計).'),
+            },
+          },
+        ],
+        [
+          {
+            name: 'subtotal_label',
+            config: {
+              type: 'TextControl',
+              label: t('Subtotal label'),
+              renderTrigger: true,
+              default: '',
+              description: t('Custom label replacing Subtotal (e.g. 小計).'),
+            },
+          },
+        ],
+        [
+          {
+            name: 'outer_subtotal_label',
+            config: {
+              type: 'TextControl',
+              label: t('Outer subtotal label'),
+              renderTrigger: true,
+              default: '',
+              description: t(
+                'Custom label for the outermost subtotal level when multiple row levels exist (e.g. 合計); falls back to Subtotal label.',
+              ),
+            },
+          },
+        ],
       ],
     },
   ],

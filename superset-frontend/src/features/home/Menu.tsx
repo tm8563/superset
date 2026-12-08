@@ -16,185 +16,194 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { styled, css, useTheme } from '@apache-superset/core/theme';
 import { t } from '@apache-superset/core/translation';
 import { ensureStaticPrefix } from 'src/utils/assetUrl';
-import { ensureAppRoot, stripAppRoot } from 'src/utils/navigationUtils';
-import { getUrlParam, isUrlExternal } from 'src/utils/urlUtils';
-import { MainNav, MenuItem } from '@superset-ui/core/components/Menu';
-import { Tooltip, Grid, Row, Col, Image } from '@superset-ui/core/components';
-import { GenericLink } from 'src/components';
-import { NavLink, useLocation } from 'react-router-dom';
+import { ensureAppRoot } from 'src/utils/navigationUtils';
+import { getUrlParam } from 'src/utils/urlUtils';
+import { Tooltip, Grid, Row, Col } from '@superset-ui/core/components';
 import { Icons } from '@superset-ui/core/components/Icons';
-import { Typography } from '@superset-ui/core/components/Typography';
 import { useUiConfig } from 'src/components/UiConfigContext';
-import { useIsMobile } from 'src/hooks/useIsMobile';
+import { useIsNarrowViewport } from 'src/hooks/useIsNarrowViewport';
 import { URL_PARAMS } from 'src/constants';
 import {
+  MenuData,
   MenuObjectChildProps,
   MenuObjectProps,
-  MenuData,
 } from 'src/types/bootstrapTypes';
 import { datasetsLabel } from 'src/features/semanticLayers/label';
 import RightMenu from './RightMenu';
-import { NAVBAR_MENU_POPUP_OFFSET } from './commonMenuData';
+import { useHscNavContext } from './PortalSidebar';
 
 interface MenuProps {
   data: MenuData;
   isFrontendRoute?: (path?: string) => boolean;
+  onToggleSidebar?: () => void;
+  sidebarOpen?: boolean;
 }
 
 const StyledHeader = styled.header`
-  ${({ theme }) => css`
-    background-color: ${theme.colorBgContainer};
-    border-bottom: 1px solid ${theme.colorBorderSecondary};
-    padding: 0 ${theme.sizeUnit * 4}px;
-    z-index: 10;
+  position: sticky;
+  top: 0;
+  background-color: var(--hsc-header-bg, #1a2744);
+  border-bottom: 1px solid var(--hsc-header-border, rgba(255, 255, 255, 0.14));
+  color: #ffffff;
+  height: 64px;
+  min-height: 64px;
+  padding: 0 20px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
 
-    &:nth-last-of-type(2) nav {
-      margin-bottom: 2px;
-    }
+  @media (max-width: 560px) {
+    padding: 0 14px;
+  }
 
-    .caret {
-      display: none;
-    }
-  `}
+  .caret {
+    display: none;
+  }
 `;
 
-const StyledBrandText = styled.div`
-  ${({ theme }) => css`
-    border-left: 1px solid ${theme.colorBorderSecondary};
-    border-right: 1px solid ${theme.colorBorderSecondary};
-    height: 100%;
-    color: ${theme.colorText};
-    padding-left: ${theme.sizeUnit * 4}px;
-    padding-right: ${theme.sizeUnit * 4}px;
-    font-size: ${theme.fontSizeLG}px;
-    float: left;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
+const SidebarToggleButton = styled.button`
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
 
-    span {
-      max-width: ${theme.sizeUnit * 58}px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    @media (max-width: 1127px) {
-      display: none;
-    }
-  `}
-`;
-
-const StyledMainNav = styled(MainNav)`
-  ${({ theme }) => css`
-    .ant-menu-item .ant-menu-item-icon + span,
-    .ant-menu-submenu-title .ant-menu-item-icon + span,
-    .ant-menu-item .anticon + span,
-    .ant-menu-submenu-title .anticon + span {
-      margin-inline-start: 0;
-    }
-
-    .ant-menu-submenu.ant-menu-submenu-horizontal {
-      display: flex;
-      align-items: center;
-      height: 100%;
-      padding: 0;
-
-      .ant-menu-submenu-title {
-        display: flex;
-        gap: ${theme.sizeUnit * 2}px;
-        flex-direction: row-reverse;
-        align-items: center;
-        height: 100%;
-        padding: 0 ${theme.sizeUnit * 4}px;
-      }
-
-      [data-icon='down'] {
-        color: ${theme.colorIcon};
-        /* sizeXS (an antd token, always computed) rather than fontSizeXS
-           (a Superset custom token seeded only via THEME_DEFAULT in
-           config.py) so this stays small in contexts that construct a
-           theme without that seed, e.g. Storybook and Jest. Both resolve
-           to the same 8px in the app's default theme. */
-        font-size: ${theme.sizeXS}px;
-      }
-
-      &:hover,
-      &.ant-menu-submenu-active {
-        .ant-menu-title-content {
-          color: ${theme.colorPrimary};
-        }
-      }
-
-      &::after {
-        content: '';
-        position: absolute;
-        width: 98%;
-        height: 2px;
-        background-color: ${theme.colorPrimaryBorderHover};
-        bottom: ${theme.sizeUnit / 8}px;
-        left: 1%;
-        right: auto;
-        inset-inline-start: 1%;
-        inset-inline-end: auto;
-        transform: scale(0);
-        transition: 0.2s all ease-out;
-      }
-
-      &:hover::after,
-      &.ant-menu-submenu-open::after {
-        transform: scale(1);
-      }
-    }
-
-    .ant-menu-submenu-selected.ant-menu-submenu-horizontal::after {
-      transform: scale(1);
-    }
-  `}
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  &:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
 `;
 
 const StyledBrandWrapper = styled.div<{ margin?: string }>`
   ${({ margin }) => css`
-    height: ${margin ? 'auto' : '100%'};
-    margin: ${margin ?? 0};
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 7px 14px;
+    height: auto;
+    margin: ${margin ?? '0'};
+
+    @media (max-width: 560px) {
+      padding: 6px 10px;
+    }
   `}
 `;
 
-const StyledBrandLink = styled(GenericLink)`
-  ${({ theme }) => css`
-    align-items: center;
-    display: flex;
-    height: 100%;
-    justify-content: center;
+const PortalLogoAnchor = styled.a`
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+`;
 
-    &:focus {
-      border-color: transparent;
+const TopbarSearchForm = styled.form<{ $accent: string }>`
+  ${({ $accent }) => css`
+    flex: 1 1 auto;
+    max-width: 406px;
+    min-width: 140px;
+    height: 36px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 10px;
+    padding: 0 12px;
+    color: rgba(255, 255, 255, 0.68);
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+    &:focus-within {
+      border-color: var(--hsc-accent, ${$accent});
+      box-shadow: 0 0 0 2px var(--hsc-accent, ${$accent});
     }
 
-    &:focus-visible {
-      border-color: ${theme.colorPrimaryText};
+    input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      outline: none;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    input::placeholder {
+      color: rgba(255, 255, 255, 0.68);
+    }
+
+    input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    @media (max-width: 767px) {
+      display: none;
     }
   `}
+`;
+
+const SearchClearBtn = styled.button`
+  border: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex: 0 0 auto;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+`;
+
+const SearchKbd = styled.span`
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  flex: 0 0 auto;
 `;
 
 const StyledRow = styled(Row)`
-  height: 100%;
+  width: 100%;
+  height: 64px;
+  min-height: 64px;
 `;
 
 const StyledCol = styled(Col)`
-  ${({ theme }) => css`
-    display: flex;
-    gap: ${theme.sizeUnit * 4}px;
-    flex-wrap: wrap;
-  `}
-`;
-
-const StyledImage = styled(Image)`
-  object-fit: contain;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 `;
 
 const { useBreakpoint } = Grid;
@@ -208,210 +217,74 @@ export function Menu({
     environment_tag: environmentTag,
   },
   isFrontendRoute = () => false,
+  onToggleSidebar,
+  sidebarOpen,
 }: MenuProps) {
   const screens = useBreakpoint();
-  const isMobile = useIsMobile();
+  const isMobile = useIsNarrowViewport(767);
   const uiConfig = useUiConfig();
   const theme = useTheme();
-  // screens.md is undefined on the first render before breakpoints are measured;
-  // fall back to the actual viewport width (using the same threshold as antd's
-  // md media query) so the first paint matches the device layout instead of
-  // flashing to the wrong mode on either desktop or mobile
+  const nav = useHscNavContext();
   const isMd = screens.md ?? window.innerWidth >= theme.screenMDMin;
-
-  enum Paths {
-    Explore = '/explore',
-    Dashboard = '/dashboard',
-    Chart = '/chart',
-    Datasets = '/tablemodelview',
-    // The legacy FAB dataset list still lives at ``/tablemodelview/list/``,
-    // but the modern React-managed dataset add + detail routes are under
-    // ``/dataset/*`` (``/dataset/add/``, ``/dataset/:datasetId``). Both
-    // prefixes must map to the Datasets tab so the top-nav highlight
-    // survives navigation into the create/edit flow. See #42467.
-    Dataset = '/dataset',
-    SqlLab = '/sqllab',
-    SavedQueries = '/savedqueryview',
-  }
-
-  // Stable Flask-AppBuilder menu identifiers (`name`), used as menu item keys.
-  // These are locale-independent, unlike the displayed labels, so matching the
-  // active tab against them keeps highlighting working in every language.
-  enum MenuKeys {
-    Dashboards = 'Dashboards',
-    Charts = 'Charts',
-    Datasets = 'Datasets',
-    SqlLab = 'SQL Lab',
-  }
-
-  const defaultTabSelection: string[] = [];
-  const [activeTabs, setActiveTabs] = useState(defaultTabSelection);
-  const location = useLocation();
-  useEffect(() => {
-    const path = location.pathname;
-    switch (true) {
-      case path.startsWith(Paths.Dashboard):
-        setActiveTabs([MenuKeys.Dashboards]);
-        break;
-      case path.startsWith(Paths.Chart) || path.startsWith(Paths.Explore):
-        setActiveTabs([MenuKeys.Charts]);
-        break;
-      case path.startsWith(Paths.Datasets) ||
-        path === Paths.Dataset ||
-        path.startsWith(`${Paths.Dataset}/`):
-        setActiveTabs([MenuKeys.Datasets]);
-        break;
-      case path.startsWith(Paths.SqlLab) || path.startsWith(Paths.SavedQueries):
-        setActiveTabs([MenuKeys.SqlLab]);
-        break;
-      default:
-        setActiveTabs(defaultTabSelection);
-    }
-  }, [location.pathname]);
+  const [searchValue, setSearchValue] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const standalone = getUrlParam(URL_PARAMS.standalone);
+  const isAuthed = !navbarRight?.user_is_anonymous;
+
+  useEffect(() => {
+    if (!isAuthed || standalone || uiConfig.hideNav) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const keyLower = (e.key || '').toLowerCase();
+      const isSlash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const isCmdK = keyLower === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (!isSlash && !isCmdK) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        isSlash &&
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('.ace_editor, .monaco-editor')))
+      ) {
+        return;
+      }
+      if (searchInputRef.current) {
+        e.preventDefault();
+        searchInputRef.current.focus();
+        searchInputRef.current.select?.();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isAuthed, standalone, uiConfig.hideNav]);
+
   if (standalone || uiConfig.hideNav) return <></>;
 
-  const buildMenuItem = ({
-    label,
-    childs,
-    url,
-    isFrontendRoute,
-    name,
-  }: MenuObjectProps): MenuItem => {
-    // Key items by the stable FAB `name` so active-tab matching is independent
-    // of the localized label. Fall back to the label when no name is provided.
-    const key = name ?? label;
-    if (url && isFrontendRoute) {
-      // `<Router basename={applicationRoot()}>` re-prepends the app root to
-      // `to`, so handing it the already-rooted `url` from bootstrap_data
-      // would render a doubled `/superset/superset/...` anchor. Strip the
-      // root first; mirrors the brand-link treatment below.
-      return {
-        key,
-        label: (
-          <NavLink to={stripAppRoot(url)} activeClassName="is-active">
-            {label}
-          </NavLink>
-        ),
-      };
-    }
-
-    if (url) {
-      return {
-        key,
-        label: <Typography.Link href={url}>{label}</Typography.Link>,
-      };
-    }
-
-    const childItems: MenuItem[] = [];
-    childs?.forEach((child: MenuObjectChildProps | string, index1: number) => {
-      if (typeof child === 'string' && child === '-' && label !== t('Data')) {
-        childItems.push({ type: 'divider', key: `divider-${index1}` });
-      } else if (typeof child !== 'string') {
-        Object.assign(child, { label: t(child.label) });
-        childItems.push({
-          // Key children by the stable FAB `name` as well, so a child whose
-          // localized label coincides with a parent key (e.g. the "SQL Editor"
-          // child labeled "SQL Lab" under the "SQL Lab" category) doesn't
-          // collide with that parent. Fall back to the label when no name.
-          key: child.name ?? `${child.label}`,
-          label: child.isFrontendRoute ? (
-            <NavLink
-              to={stripAppRoot(child.url || '')}
-              exact
-              activeClassName="is-active"
-            >
-              {child.label}
-            </NavLink>
-          ) : (
-            <Typography.Link href={child.url}>{child.label}</Typography.Link>
-          ),
-        });
-      }
-    });
-
-    return {
-      key,
-      label,
-      ...(isMd && {
-        icon: <Icons.DownOutlined iconSize="xs" />,
-        popupOffset: NAVBAR_MENU_POPUP_OFFSET,
-      }),
-      children: childItems,
-    };
-  };
   const renderBrand = () => {
     if (brand.hide_logo) {
       return null;
     }
-    let link;
-    if (theme.brandLogoUrl) {
-      const brandHref = ensureAppRoot(theme.brandLogoHref);
-      const brandImage = (
-        <StyledImage
-          preview={false}
-          src={ensureStaticPrefix(theme.brandLogoUrl)}
-          alt={theme.brandLogoAlt || 'Apache Superset'}
-          height={theme.brandLogoHeight}
-        />
-      );
-      link = (
-        <StyledBrandWrapper margin={theme.brandLogoMargin}>
-          {isUrlExternal(brandHref) ? (
-            <Typography.Link className="navbar-brand" href={brandHref}>
-              {brandImage}
-            </Typography.Link>
-          ) : (
-            // StyledBrandLink wraps GenericLink -> react-router <Link>, and
-            // `<Router basename={applicationRoot()}>` re-prepends the app root
-            // to `to`. Strip the root so the rendered anchor is single-prefixed
-            // rather than a doubled `/superset/superset/...`. Strip `brandHref`
-            // (the ensureAppRoot'd value) rather than the raw
-            // `theme.brandLogoHref` so an unset href (partial theme override)
-            // stays null-safe — `ensureAppRoot(undefined)` yields the app root,
-            // which `stripAppRoot` then reduces to `/`. Mirrors the brand.path
-            // branch's single-prefix treatment.
-            <StyledBrandLink to={stripAppRoot(brandHref)}>
-              {brandImage}
-            </StyledBrandLink>
-          )}
-        </StyledBrandWrapper>
-      );
-    } else if (isFrontendRoute(window.location.pathname)) {
-      // ---------------------------------------------------------------------------------
-      // TODO: deprecate this once Theme is fully rolled out
-      // Kept as is for backwards compatibility with the old theme system / superset_config.py
-      //
-      // `<Router basename={applicationRoot()}>` re-prepends the app root to the
-      // `to` prop, so handing it an already-rooted `brand.path` would render a
-      // doubled `/superset/superset/...` href. Strip the root first.
-      link = (
-        <GenericLink className="navbar-brand" to={stripAppRoot(brand.path)}>
-          <StyledImage
-            preview={false}
-            src={ensureStaticPrefix(brand.icon)}
-            alt={brand.alt}
+    // The RYOBI LAO brand chip is the same on EVERY page, including /login/
+    // (signed-out), so the navbar never looks like a different product.
+    return (
+      <StyledBrandWrapper>
+        <PortalLogoAnchor href={ensureAppRoot('/homepage/')}>
+          <img
+            src={ensureStaticPrefix(
+              nav.logo_url ||
+                (window as unknown as { __HSC_THEME__?: { logo_url?: string } })
+                  .__HSC_THEME__?.logo_url ||
+                '/hsc/assets/logo-portal.svg',
+            )}
+            alt={nav.portal_title || 'RYOBI LAO'}
+            style={{ height: 22, width: 'auto', display: 'block', maxWidth: 220 }}
           />
-        </GenericLink>
-      );
-    } else {
-      link = (
-        <Typography.Link
-          className="navbar-brand"
-          href={ensureAppRoot(brand.path)}
-          tabIndex={-1}
-        >
-          <StyledImage
-            preview={false}
-            src={ensureStaticPrefix(brand.icon)}
-            alt={brand.alt}
-          />
-        </Typography.Link>
-      );
-    }
-    // ---------------------------------------------------------------------------------
-    return <>{link}</>;
+        </PortalLogoAnchor>
+      </StyledBrandWrapper>
+    );
   };
   return (
     <StyledHeader
@@ -420,19 +293,20 @@ export function Menu({
       id="main-menu"
       aria-label={t('Main navigation')}
     >
-      <StyledRow>
-        {/* Mobile: left placeholder for future icon */}
-        {isMobile && <Col xs={4} />}
-        <StyledCol
-          md={16}
-          xs={isMobile ? 16 : 24}
-          css={
-            isMobile &&
-            css`
-              justify-content: center;
-            `
-          }
-        >
+      <StyledRow align="middle" justify="space-between" wrap={false}>
+        <StyledCol flex="1 1 auto">
+          {isAuthed && onToggleSidebar && (
+            <SidebarToggleButton
+              type="button"
+              id="hsc-nav-toggle-btn"
+              aria-label={nav.labels.nav_toggle || t('Open navigation menu')}
+              aria-expanded={Boolean(sidebarOpen)}
+              aria-controls="hsc-sidebar-nav"
+              onClick={onToggleSidebar}
+            >
+              <Icons.MenuOutlined iconSize="l" />
+            </SidebarToggleButton>
+          )}
           {!brand.hide_logo && (
             <Tooltip
               id="brand-tooltip"
@@ -443,42 +317,57 @@ export function Menu({
               {renderBrand()}
             </Tooltip>
           )}
-          {!brand.hide_logo && brand.text && (
-            <StyledBrandText>
-              <span>{brand.text}</span>
-            </StyledBrandText>
-          )}
-          {/* Consumption mode: hide nav items on mobile (drawer holds them) */}
-          {!isMobile && (
-            <StyledMainNav
-              mode={isMd ? 'horizontal' : 'inline'}
-              data-test="navbar-top"
-              className="main-nav"
-              selectedKeys={activeTabs}
-              disabledOverflow
-              items={menu.map(item => {
-                const props = {
-                  ...item,
-                  label: t(item.label),
-                  isFrontendRoute: isFrontendRoute(item.url),
-                  childs: item.childs?.map(c => {
-                    if (typeof c === 'string') {
-                      return c;
-                    }
-
-                    return {
-                      ...c,
-                      isFrontendRoute: isFrontendRoute(c.url),
-                    };
-                  }),
-                };
-
-                return buildMenuItem(props);
-              })}
-            />
+          {isAuthed && nav.show_search_bar !== false && (
+            <TopbarSearchForm
+              role="search"
+              $accent={nav.accent || '#EF476F'}
+              onSubmit={e => {
+                e.preventDefault();
+                const q = searchValue.trim();
+                window.location.assign(
+                  ensureAppRoot(
+                    q ? `/homepage/?q=${encodeURIComponent(q)}` : '/homepage/',
+                  ),
+                );
+              }}
+            >
+              <Icons.SearchOutlined style={{ fontSize: 14, flex: '0 0 auto' }} />
+              <input
+                ref={searchInputRef}
+                id="hsc-superset-search-input"
+                type="search"
+                value={searchValue}
+                onChange={e => setSearchValue(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') {
+                    if (searchValue) setSearchValue('');
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder={
+                  nav.labels.search_placeholder || t('Search dashboards...')
+                }
+                aria-label={nav.labels.search_label || t('Search dashboards')}
+                autoComplete="off"
+              />
+              {searchValue ? (
+                <SearchClearBtn
+                  type="button"
+                  aria-label={t('Clear search')}
+                  onClick={() => {
+                    setSearchValue('');
+                    searchInputRef.current?.focus();
+                  }}
+                >
+                  ✕
+                </SearchClearBtn>
+              ) : (
+                <SearchKbd aria-hidden="true">/</SearchKbd>
+              )}
+            </TopbarSearchForm>
           )}
         </StyledCol>
-        <Col md={8} xs={isMobile ? 4 : 24}>
+        <Col flex="0 0 auto">
           <RightMenu
             align={isMd || isMobile ? 'flex-end' : 'flex-start'}
             settings={settings}

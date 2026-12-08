@@ -68,10 +68,14 @@ import {
 import { DropResult } from 'src/dashboard/components/dnd/dragDroppableConfig';
 import {
   DASHBOARD_GRID_ID,
+  DASHBOARD_HEADER_ID,
   DASHBOARD_ROOT_DEPTH,
   DASHBOARD_ROOT_ID,
   DashboardStandaloneMode,
 } from 'src/dashboard/util/constants';
+import { ensureAppRoot } from 'src/utils/navigationUtils';
+import { ensureStaticPrefix } from 'src/utils/assetUrl';
+import { useHscNavContext } from 'src/features/home/PortalSidebar';
 import FilterBar from 'src/dashboard/components/nativeFilters/FilterBar';
 import { useUiConfig } from 'src/components/UiConfigContext';
 import { isMobileConsumptionEnabled, useIsMobile } from 'src/hooks/useIsMobile';
@@ -151,6 +155,70 @@ const HorizontalFilterBarGate = styled.div<{ gated: boolean }>`
 // scrolled beneath it from showing through the banner's rounded corners.
 const PreviewBannerSlot = styled.div`
   background-color: ${({ theme }) => theme.colorBgBase};
+`;
+
+const StandaloneHomeBar = styled.div`
+  height: 46px;
+  background: var(--hsc-header-bg, #1a2744);
+  border-bottom: 1px solid var(--hsc-header-border, rgba(255, 255, 255, 0.14));
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #ffffff;
+  box-sizing: border-box;
+`;
+
+const StandaloneBackPill = styled.a`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  flex: 0 0 auto;
+  transition: background 0.16s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+  }
+  &:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+`;
+
+const StandaloneDivider = styled.span`
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.2);
+  flex: 0 0 auto;
+`;
+
+const StandaloneLogoChip = styled.a`
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 4px 10px;
+  text-decoration: none;
+  flex: 0 0 auto;
+`;
+
+const StandaloneTitle = styled.div`
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
 // @z-index-above-dashboard-popovers (99) + 1 = 100
@@ -567,6 +635,11 @@ const DashboardBuilder = () => {
   const dashboardLayout = useSelector<RootState, DashboardLayout>(
     state => state.dashboardLayout.present,
   );
+  const dashboardTitle = useSelector<RootState, string>(
+    state =>
+      state.dashboardLayout?.present?.[DASHBOARD_HEADER_ID]?.meta?.text || '',
+  );
+  const nav = useHscNavContext();
   const editMode = useSelector<RootState, boolean>(
     state => state.dashboardState.editMode,
   );
@@ -756,6 +829,31 @@ const DashboardBuilder = () => {
   const headerContent = useMemo(
     () => (
       <>
+        {hideDashboardHeader &&
+          Boolean(standaloneMode) &&
+          !isEmbedded() &&
+          !isReport &&
+          isAuthenticatedUser() && (
+            <StandaloneHomeBar data-test="hsc-standalone-home-bar">
+              <StandaloneBackPill href={ensureAppRoot('/homepage/')}>
+                <Icons.LeftOutlined iconSize="xs" />
+                <span>{nav.labels.home || t('Home')}</span>
+              </StandaloneBackPill>
+              <StandaloneDivider aria-hidden="true" />
+              <StandaloneLogoChip href={ensureAppRoot('/homepage/')}>
+                <img
+                  src={ensureStaticPrefix(
+                    nav.logo_url || '/hsc/assets/logo-portal.svg',
+                  )}
+                  alt={nav.portal_title || 'RYOBI LAO'}
+                  style={{ height: 17, width: 'auto', display: 'block' }}
+                />
+              </StandaloneLogoChip>
+              {dashboardTitle && (
+                <StandaloneTitle>{dashboardTitle}</StandaloneTitle>
+              )}
+            </StandaloneHomeBar>
+          )}
         {!hideDashboardHeader && (
           <DashboardHeader
             onOpenMobileFilters={
@@ -788,6 +886,10 @@ const DashboardBuilder = () => {
     ),
     [
       hideDashboardHeader,
+      standaloneMode,
+      nav.labels.home,
+      nav.logo_url,
+      dashboardTitle,
       isNotMobile,
       nativeFiltersEnabled,
       hasFilters,

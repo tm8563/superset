@@ -23,6 +23,8 @@ import '@fontsource/inter/200.css';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/inter/800.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -57,6 +59,17 @@ export const GlobalStyles = () => {
           -webkit-font-smoothing: antialiased;
           margin: 0;
           font-family: ${theme.fontFamily};
+        }
+
+        /* Form controls do not inherit the document font by default, so
+           AntD/custom buttons and native selects/inputs would otherwise
+           fall back to the browser's Arial while the rest of the shell uses
+           Inter. Keep every control on the app font. */
+        button,
+        input,
+        select,
+        textarea {
+          font-family: inherit;
         }
 
         a {

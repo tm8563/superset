@@ -147,6 +147,9 @@ interface PivotTableCustomizeProps {
   hideSortIcons?: boolean;
   columnWidths?: string;
   dimensionOrder?: string;
+  totalLabel?: string;
+  subtotalLabel?: string;
+  outerSubtotalLabel?: string;
 }
 
 export type PivotTableQueryFormData = QueryFormData &

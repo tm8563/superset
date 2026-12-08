@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-import { Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BrowserRouter as Router,
   Switch,
@@ -37,6 +37,11 @@ import { setupAGGridModules } from '@superset-ui/core/components/ThemedAgGridRea
 import { ErrorBoundary } from 'src/components';
 import MobileRouteGuard from 'src/components/MobileRouteGuard';
 import MenuWrapper from 'src/features/home/Menu';
+import PortalSidebar, {
+  isFullCanvasSupersetRoute,
+  useHscNavContext,
+} from 'src/features/home/PortalSidebar';
+import { useIsNarrowViewport } from 'src/hooks/useIsNarrowViewport';
 import getBootstrapData, {
   applicationRoot,
   isAuthenticatedUser,
@@ -55,7 +60,11 @@ import ExtensionsStartup from 'src/extensions/ExtensionsStartup';
 import { ChatFloatingHost, ChatPanelHost, useChat } from 'src/core/chat';
 import AIStudio from 'src/ai-studio';
 import useStoredSidebarWidth from 'src/components/ResizableSidebar/useStoredSidebarWidth';
-import { RootContextProviders } from './RootContextProviders';
+import {
+  RootContextProviders,
+  setHscThemeBundle,
+  setHscUserAccent,
+} from './RootContextProviders';
 import { ScrollToTop } from './ScrollToTop';
 
 setupApp();
@@ -174,6 +183,16 @@ const pageScrollContentCss = css`
   flex-direction: column;
 `;
 
+const SIDEBAR_LS_KEY = 'hsc-sidebar-collapsed';
+
+function readSavedSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_LS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 // Renders the app shell and picks the scroll model: in chat panel mode <Layout>
 // sits in a Splitter beside the chat panel; otherwise the page scrolls normally.
 const AppContent = ({
@@ -181,6 +200,79 @@ const AppContent = ({
 }: {
   layoutPortalNode: HtmlPortalNode;
 }) => {
+  const location = useLocation();
+  const isMobile = useIsNarrowViewport(767);
+  const nav = useHscNavContext();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
+    isFullCanvasSupersetRoute(location.pathname)
+      ? true
+      : readSavedSidebarCollapsed(),
+  );
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    setSidebarCollapsed(
+      isFullCanvasSupersetRoute(location.pathname)
+        ? true
+        : readSavedSidebarCollapsed(),
+    );
+    setMobileSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (nav.theme_bundle) {
+      setHscThemeBundle(nav.theme_bundle);
+    } else {
+      setHscUserAccent(nav.accent || null);
+    }
+  }, [nav.accent, nav.theme_bundle]);
+
+  useEffect(() => {
+    const brand = nav.portal_title || 'RYOBI LAO';
+    const p = location.pathname || '/';
+    // Keep individual dashboard views letting Dashboard component manage the dashboard title.
+    if (/^\/(superset\/)?dashboard\/\d+/.test(p)) {
+      return;
+    }
+    const routeTitles: Array<[RegExp, string]> = [
+      [/^\/dashboard\/list/, nav.labels.dashboards || 'Dashboards'],
+      [/^\/chart\/list/, nav.labels.charts || 'Charts'],
+      [/^\/(tablemodelview\/list|dataset)/, nav.labels.datasets || 'Datasets'],
+      [/^\/sqllab/, nav.labels.sql_lab || 'SQL Lab'],
+      [/^\/explore/, nav.labels.chart_singular || 'Chart'],
+      [/^\/databaseview\/list/, 'Database Connections'],
+      [/^\/rowlevelsecurity\/list/, 'Row Level Security'],
+      [/^\/csstemplatemodelview\/list/, 'CSS Templates'],
+      [/^\/annotationlayer\/list/, 'Annotation Layers'],
+      [/^\/theme\/list/, 'Themes'],
+      [/^\/users/, 'Manage users'],
+      [/^\/roles/, 'Manage roles'],
+      [/^\/actionlog/, 'System logs'],
+      [/^\/user_info/, nav.labels.info || 'User Info'],
+      [/^\/login/, 'Sign In'],
+    ];
+    const matched = routeTitles.find(([re]) => re.test(p));
+    document.title = matched ? `${matched[1]} — ${brand}` : brand;
+  }, [location.pathname, nav.portal_title, nav.labels]);
+
+  const handleToggleSidebar = () => {
+    if (isMobile) {
+      setMobileSidebarOpen(prev => !prev);
+    } else {
+      setSidebarCollapsed(prev => {
+        const next = !prev;
+        if (!isFullCanvasSupersetRoute(location.pathname)) {
+          try {
+            window.localStorage.setItem(SIDEBAR_LS_KEY, next ? '1' : '0');
+          } catch {
+            /* ignore localStorage failures */
+          }
+        }
+        return next;
+      });
+    }
+  };
+
   const chatExtensionsEnabled =
     isFeatureEnabled(FeatureFlag.EnableExtensions) && isAuthenticated();
   const { open: panelOpen, mode, chat } = useChat();
@@ -261,15 +353,41 @@ const AppContent = ({
       <MenuWrapper
         data={bootstrapData.common.menu_data}
         isFrontendRoute={isFrontendRoute}
+        onToggleSidebar={handleToggleSidebar}
+        sidebarOpen={isMobile ? mobileSidebarOpen : !sidebarCollapsed}
       />
-      <ExtensionsStartup>
-        {hasChatExtension && panelOpen && (
-          <InPortal node={chatPortalNode}>
-            <ChatPanelHost />
-          </InPortal>
-        )}
-        {content}
-      </ExtensionsStartup>
+      <Flex
+        css={css`
+          flex: 1 1 auto;
+          min-width: 0;
+          min-height: 0;
+          overflow-x: clip;
+        `}
+      >
+        <PortalSidebar
+          collapsed={sidebarCollapsed}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          isFrontendRoute={isFrontendRoute}
+        />
+        <Flex
+          vertical
+          css={css`
+            flex: 1 1 auto;
+            min-width: 0;
+            min-height: 0;
+          `}
+        >
+          <ExtensionsStartup>
+            {hasChatExtension && panelOpen && (
+              <InPortal node={chatPortalNode}>
+                <ChatPanelHost />
+              </InPortal>
+            )}
+            {content}
+          </ExtensionsStartup>
+        </Flex>
+      </Flex>
       {isAuthenticatedUser() && isFeatureEnabled(FeatureFlag.AiStudio) && (
         <AIStudio />
       )}

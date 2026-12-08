@@ -106,6 +106,9 @@ interface TableOptions {
   hideColumnHeaderLabels?: boolean;
   hideSortIcons?: boolean;
   columnWidths?: string;
+  totalLabel?: string;
+  subtotalLabel?: string;
+  outerSubtotalLabel?: string;
 }
 
 interface SubtotalDisplay {
@@ -560,6 +563,11 @@ export function TableRenderer(props: TableRendererProps) {
     onContextMenu,
     allowRenderHtml,
   } = props;
+
+  const totalLabelText = tableOptions.totalLabel?.trim() || t('Total');
+  const subtotalLabelText = tableOptions.subtotalLabel?.trim() || t('Subtotal');
+  const outerSubtotalLabelText =
+    tableOptions.outerSubtotalLabel?.trim() || subtotalLabelText;
 
   const [collapsedRows, setCollapsedRows] = useState<Record<string, boolean>>(
     {},
@@ -1503,7 +1511,7 @@ export function TableRenderer(props: TableRendererProps) {
                 true,
               )}
             >
-              {t('Subtotal')}
+              {subtotalLabelText}
             </th>,
           );
         }
@@ -1532,7 +1540,7 @@ export function TableRenderer(props: TableRendererProps) {
               true,
             )}
           >
-            {t('Total')}
+            {totalLabelText}
             {renderResizeHandle('_total')}
           </th>
         ) : null;
@@ -1561,6 +1569,8 @@ export function TableRenderer(props: TableRendererProps) {
       sortData,
       renderRowAttrHeaderCells,
       renderResizeHandle,
+      subtotalLabelText,
+      totalLabelText,
     ],
   );
 
@@ -1593,7 +1603,7 @@ export function TableRenderer(props: TableRendererProps) {
               key="padding"
               onClick={totalLabelClickHandler}
             >
-              {t('Total')}
+              {totalLabelText}
               {renderResizeHandle('_total')}
             </th>
           )}
@@ -1606,7 +1616,7 @@ export function TableRenderer(props: TableRendererProps) {
             ))}
           {appendEmptyColHeaders && rowTotals && (
             <th key="total" className="pvtTotalLabel">
-              {t('Total')}
+              {totalLabelText}
               {renderResizeHandle('_total')}
             </th>
           )}
@@ -1619,6 +1629,7 @@ export function TableRenderer(props: TableRendererProps) {
       tableOptions.clickRowHeaderCallback,
       renderRowAttrHeaderCells,
       renderResizeHandle,
+      totalLabelText,
     ],
   );
 
@@ -1763,7 +1774,9 @@ export function TableRenderer(props: TableRendererProps) {
               true,
             )}
           >
-            {t('Subtotal')}
+            {rowKey.length === 1 && settingsRowAttrs.length > 1
+              ? outerSubtotalLabelText
+              : subtotalLabelText}
           </th>
         ) : null;
 
@@ -1908,7 +1921,7 @@ export function TableRenderer(props: TableRendererProps) {
             true,
           )}
         >
-          {t('Total')}
+          {totalLabelText}
         </th>
       );
 
@@ -1966,6 +1979,7 @@ export function TableRenderer(props: TableRendererProps) {
       tableOptions.clickRowHeaderCallback,
       onContextMenu,
       allowRenderHtml,
+      totalLabelText,
     ],
   );
 
@@ -2073,7 +2087,7 @@ export function TableRenderer(props: TableRendererProps) {
               <col
                 key="col-total"
                 style={{
-                  width: `${resolveColumnWidth(mergedWidths, ['Total', t('Total')], '_total') ?? 95}px`,
+                  width: `${resolveColumnWidth(mergedWidths, ['Total', t('Total'), totalLabelText], '_total') ?? 95}px`,
                 }}
               />
             )}

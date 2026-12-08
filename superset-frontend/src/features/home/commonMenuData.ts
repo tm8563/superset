@@ -21,7 +21,7 @@ import { t } from '@apache-superset/core/translation';
 /**
  * Shared popup offset configuration for navbar menu dropdowns.
  */
-export const NAVBAR_MENU_POPUP_OFFSET: [number, number] = [0, -8];
+export const NAVBAR_MENU_POPUP_OFFSET: [number, number] = [0, 4];
 
 export const commonMenuData = {
   name: t('SQL'),

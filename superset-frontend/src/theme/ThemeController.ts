@@ -71,6 +71,51 @@ export class LocalStorageAdapter implements ThemeStorage {
   }
 }
 
+export interface HscModeTokens {
+  bg: string;
+  surface: string;
+  surface_2: string;
+  border: string;
+  ink: string;
+  ink_muted: string;
+  accent: string;
+  accent_hover: string;
+  accent_soft: string;
+  accent_ink: string;
+  nav_active_bg: string;
+  header_bg: string;
+  header_border: string;
+  header_ink?: string;
+  header_ink_muted?: string;
+  header_field_bg?: string;
+  header_field_border?: string;
+  hero_scrim?: string;
+  hero_scrim_mobile?: string;
+  hero_title?: string;
+  hero_subtitle?: string;
+  hero_pill_bg?: string;
+  hero_pill_fg?: string;
+  avatar_bg: string;
+  danger_fg: string;
+  danger_bg: string;
+  warn_fg?: string;
+  warn_bg?: string;
+  info_fg?: string;
+  info_bg?: string;
+  badge_live_fg?: string;
+  badge_live_bg?: string;
+  badge_soon_fg?: string;
+  badge_soon_bg?: string;
+}
+
+export interface HscThemeBundle {
+  preset_id: string;
+  light: HscModeTokens;
+  dark: HscModeTokens;
+}
+
+const HSC_THEME_STORAGE_KEY = 'hsc-theme-bundle';
+
 export class ThemeController {
   // The controller owns and manages Theme object lifecycles
   private globalTheme: Theme;
@@ -130,6 +175,10 @@ export class ThemeController {
 
   private appliedRefreshSeq = 0;
 
+  private userAccentColor: string | null = null;
+
+  private hscThemeBundle: HscThemeBundle | null = null;
+
   constructor({
     storage = new LocalStorageAdapter(),
     modeStorageKey = STORAGE_KEYS.THEME_MODE,
@@ -177,6 +226,7 @@ export class ThemeController {
     this.loadDevThemeOverride();
 
     // Initialize theme and mode
+    this.bootstrapHscThemeBundle();
     this.currentMode = this.determineInitialMode();
     const initialTheme =
       this.getThemeForMode(this.currentMode) || this.defaultTheme || {};
@@ -242,6 +292,164 @@ export class ThemeController {
    */
   public canSetMode(): boolean {
     return this.darkTheme !== null;
+  }
+
+  /**
+   * Applies the user's chosen RYOBI LAO portal accent color cleanly on top of
+   * whichever mode theme (light or dark) is active without triggering dev-override state.
+   */
+  public setAccentColor(accent: string | null): void {
+    const next = accent && /^#[0-9A-Fa-f]{6}$/.test(accent) ? accent : null;
+    if (this.userAccentColor === next) return;
+    this.userAccentColor = next;
+    void this.updateTheme();
+  }
+
+  public setHscThemeBundle(bundle: HscThemeBundle | null): void {
+    const prevJson = this.hscThemeBundle
+      ? JSON.stringify(this.hscThemeBundle)
+      : '';
+    const nextJson = bundle ? JSON.stringify(bundle) : '';
+    if (prevJson === nextJson) return;
+    this.hscThemeBundle = bundle;
+    if (bundle?.light?.accent && /^#[0-9A-Fa-f]{6}$/.test(bundle.light.accent)) {
+      this.userAccentColor = bundle.light.accent;
+    }
+    try {
+      if (bundle) {
+        this.storage.setItem(HSC_THEME_STORAGE_KEY, nextJson);
+      } else {
+        this.storage.removeItem(HSC_THEME_STORAGE_KEY);
+      }
+    } catch {
+      /* ignore storage failures */
+    }
+    void this.updateTheme();
+  }
+
+  private bootstrapHscThemeBundle(): void {
+    try {
+      const injected = (window as unknown as { __HSC_THEME__?: { bundle?: HscThemeBundle } })
+        .__HSC_THEME__?.bundle;
+      if (injected && injected.light && injected.dark) {
+        this.hscThemeBundle = injected;
+        if (injected.light.accent) {
+          this.userAccentColor = injected.light.accent;
+        }
+        return;
+      }
+      const raw = this.storage.getItem(HSC_THEME_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as HscThemeBundle;
+        if (parsed && parsed.light && parsed.dark) {
+          this.hscThemeBundle = parsed;
+          if (parsed.light.accent) {
+            this.userAccentColor = parsed.light.accent;
+          }
+        }
+      }
+    } catch {
+      /* ignore bootstrap theme parse errors */
+    }
+  }
+
+  private isDarkPolarity(): boolean {
+    return (
+      this.currentMode === ThemeMode.DARK ||
+      (this.currentMode === ThemeMode.SYSTEM &&
+        this.systemMode === ThemeMode.DARK)
+    );
+  }
+
+  private resolveHscPalette(): HscModeTokens | null {
+    if (!this.hscThemeBundle) return null;
+    return this.isDarkPolarity()
+      ? this.hscThemeBundle.dark
+      : this.hscThemeBundle.light;
+  }
+
+  private syncHscRootVars(pal: HscModeTokens | null): void {
+    if (!pal || typeof document === 'undefined' || !document.documentElement) {
+      return;
+    }
+    const r = document.documentElement.style;
+    r.backgroundColor = pal.bg;
+    if (document.body) {
+      document.body.style.backgroundColor = pal.bg;
+    }
+    r.setProperty('--hsc-header-bg', pal.header_bg);
+    r.setProperty('--hsc-header-border', pal.header_border);
+    r.setProperty('--hsc-bg', pal.bg);
+    r.setProperty('--hsc-surface', pal.surface);
+    r.setProperty('--hsc-surface-2', pal.surface_2);
+    r.setProperty('--hsc-border', pal.border);
+    r.setProperty('--hsc-ink', pal.ink);
+    r.setProperty('--hsc-ink-muted', pal.ink_muted);
+    r.setProperty('--hsc-accent', pal.accent);
+    r.setProperty('--hsc-accent-hover', pal.accent_hover);
+    r.setProperty('--hsc-accent-soft', pal.accent_soft);
+    r.setProperty('--hsc-accent-ink', pal.accent_ink);
+    r.setProperty('--hsc-nav-active-bg', pal.nav_active_bg || pal.accent_soft);
+    r.setProperty('--hsc-avatar-bg', pal.avatar_bg);
+    if (pal.danger_fg) r.setProperty('--hsc-danger-fg', pal.danger_fg);
+    if (pal.danger_bg) r.setProperty('--hsc-danger-bg', pal.danger_bg);
+  }
+
+  private mergeHscTokens(theme: AnyThemeConfig): {
+    config: AnyThemeConfig;
+    palette: HscModeTokens | null;
+  } {
+    const pal = this.resolveHscPalette();
+    if (pal) {
+      const hscTokens: Record<string, string> = {
+        colorPrimary: pal.accent,
+        colorLink: pal.accent,
+        colorLinkHover: pal.accent_hover,
+        colorBgLayout: pal.bg,
+        colorBgContainer: pal.surface,
+        colorBgElevated: pal.surface,
+        colorBgBase: pal.bg,
+        colorFillTertiary: pal.surface_2,
+        colorFillQuaternary: pal.surface_2,
+        colorBorder: pal.border,
+        colorBorderSecondary: pal.border,
+        colorText: pal.ink,
+        colorTextBase: pal.ink,
+        colorTextSecondary: pal.ink_muted,
+      };
+      if (pal.danger_fg) hscTokens.colorError = pal.danger_fg;
+      if (pal.danger_bg) hscTokens.colorErrorBg = pal.danger_bg;
+      if (pal.warn_fg) hscTokens.colorWarning = pal.warn_fg;
+      if (pal.warn_bg) hscTokens.colorWarningBg = pal.warn_bg;
+      if (pal.info_fg) hscTokens.colorInfo = pal.info_fg;
+      if (pal.info_bg) hscTokens.colorInfoBg = pal.info_bg;
+      if (pal.badge_live_fg) hscTokens.colorSuccess = pal.badge_live_fg;
+      if (pal.badge_live_bg) hscTokens.colorSuccessBg = pal.badge_live_bg;
+      return {
+        config: {
+          ...theme,
+          token: {
+            ...(theme?.token || {}),
+            ...hscTokens,
+          },
+        },
+        palette: pal,
+      };
+    }
+    if (this.userAccentColor) {
+      return {
+        config: {
+          ...theme,
+          token: {
+            ...(theme?.token || {}),
+            colorPrimary: this.userAccentColor,
+            colorLink: this.userAccentColor,
+          },
+        },
+        palette: null,
+      };
+    }
+    return { config: theme, palette: null };
   }
 
   /**
@@ -1017,12 +1225,14 @@ export class ThemeController {
    */
   private applyTheme(theme: AnyThemeConfig): void {
     try {
-      const normalizedConfig = normalizeThemeConfig(theme);
+      const { config: mergedTheme, palette } = this.mergeHscTokens(theme);
+      const normalizedConfig = normalizeThemeConfig(mergedTheme);
 
       // Simply apply the theme - it should already be properly merged if needed
       // The merging with base theme happens in getThemeForMode() and other methods
       // that prepare themes before passing them to applyTheme()
       this.globalTheme.setConfig(normalizedConfig);
+      this.syncHscRootVars(palette);
 
       // Load custom fonts if specified in theme config
       const fontUrls = (normalizedConfig?.token as Record<string, unknown>)
@@ -1040,8 +1250,10 @@ export class ThemeController {
     // fallbackToDefaultMode directly, to avoid infinite recursion since
     // fallbackToDefaultMode calls this method. The caller's try/catch
     // handles the fallback flow.
-    const normalizedConfig = normalizeThemeConfig(theme);
+    const { config: mergedTheme, palette } = this.mergeHscTokens(theme);
+    const normalizedConfig = normalizeThemeConfig(mergedTheme);
     this.globalTheme.setConfig(normalizedConfig);
+    this.syncHscRootVars(palette);
 
     // Load custom fonts if specified, mirroring applyTheme() behavior
     const fontUrls = (normalizedConfig?.token as Record<string, unknown>)
