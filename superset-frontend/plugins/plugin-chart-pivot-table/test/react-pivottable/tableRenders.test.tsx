@@ -2400,4 +2400,3 @@ test.each([
     expect(rowLabels()).toEqual(['second', 'first']);
   },
 );
-
