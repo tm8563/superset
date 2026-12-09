@@ -53,12 +53,9 @@ const ACCEPTED_TYPES = new Set([
 
 const Dropzone = styled.div<{ $dragging: boolean }>`
   ${({ theme, $dragging }) => css`
-    border: 2px dashed
-      ${$dragging ? theme.colorPrimary : theme.colorBorder};
+    border: 2px dashed ${$dragging ? theme.colorPrimary : theme.colorBorder};
     border-radius: 14px;
-    background: ${$dragging
-      ? theme.colorPrimaryBg
-      : theme.colorBgLayout};
+    background: ${$dragging ? theme.colorPrimaryBg : theme.colorBgLayout};
     padding: 38px 24px;
     text-align: center;
     display: flex;
@@ -281,6 +278,8 @@ export function ProfilePicCropModal({
   }>({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
+  const [isGif, setIsGif] = useState(false);
+  const [gifDataUrl, setGifDataUrl] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -291,6 +290,8 @@ export function ProfilePicCropModal({
 
   const resetAll = useCallback(() => {
     setLoadedImg(null);
+    setIsGif(false);
+    setGifDataUrl(null);
     setZoom(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
@@ -314,12 +315,16 @@ export function ProfilePicCropModal({
     setErrorMsg(null);
     if (!ACCEPTED_TYPES.has(file.type.toLowerCase())) {
       setErrorMsg(
-        t('Unsupported file type. Please choose a JPG, PNG, WebP, or GIF image.'),
+        t(
+          'Unsupported file type. Please choose a JPG, PNG, WebP, or GIF image.',
+        ),
       );
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      setErrorMsg(t('Image is larger than 5 MB. Please choose a smaller file.'));
+      setErrorMsg(
+        t('Image is larger than 5 MB. Please choose a smaller file.'),
+      );
       return;
     }
     const reader = new FileReader();
@@ -329,6 +334,9 @@ export function ProfilePicCropModal({
         setErrorMsg(t('Could not read the selected image.'));
         return;
       }
+      const gif = file.type.toLowerCase() === 'image/gif';
+      setIsGif(gif);
+      setGifDataUrl(gif ? dataUrl : null);
       const img = new Image();
       img.onload = () => {
         setLoadedImg(img);
@@ -447,9 +455,7 @@ export function ProfilePicCropModal({
     const nextRot = (rotation + 90) % 360;
     setRotation(nextRot);
     if (loadedImg) {
-      setOffset(prev =>
-        clampOffset(loadedImg, zoom, nextRot, -prev.y, prev.x),
-      );
+      setOffset(prev => clampOffset(loadedImg, zoom, nextRot, -prev.y, prev.x));
     }
   }, [loadedImg, rotation, zoom]);
 
@@ -518,23 +524,28 @@ export function ProfilePicCropModal({
     setUploading(true);
     setErrorMsg(null);
     try {
-      const outCanvas = document.createElement('canvas');
-      outCanvas.width = OUTPUT_SIZE;
-      outCanvas.height = OUTPUT_SIZE;
-      const outCtx = outCanvas.getContext('2d');
-      if (!outCtx) {
-        throw new Error(t('Could not create image encoder canvas.'));
+      let dataUrl = '';
+      if (isGif && gifDataUrl) {
+        dataUrl = gifDataUrl;
+      } else {
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = OUTPUT_SIZE;
+        outCanvas.height = OUTPUT_SIZE;
+        const outCtx = outCanvas.getContext('2d');
+        if (!outCtx) {
+          throw new Error(t('Could not create image encoder canvas.'));
+        }
+        drawCroppedToCanvas(
+          outCtx,
+          loadedImg,
+          OUTPUT_SIZE,
+          zoom,
+          rotation,
+          offset.x,
+          offset.y,
+        );
+        dataUrl = outCanvas.toDataURL('image/jpeg', 0.92);
       }
-      drawCroppedToCanvas(
-        outCtx,
-        loadedImg,
-        OUTPUT_SIZE,
-        zoom,
-        rotation,
-        offset.x,
-        offset.y,
-      );
-      const dataUrl = outCanvas.toDataURL('image/jpeg', 0.92);
       const { json } = await SupersetClient.post({
         endpoint: '/hsc/profile-pic',
         jsonPayload: { image: dataUrl },
@@ -611,7 +622,9 @@ export function ProfilePicCropModal({
           <DropIconCircle>
             <Icons.UploadOutlined />
           </DropIconCircle>
-          <div style={{ fontWeight: 700, fontSize: 15, color: theme.colorText }}>
+          <div
+            style={{ fontWeight: 700, fontSize: 15, color: theme.colorText }}
+          >
             {t('Click to upload or drag & drop an image')}
           </div>
           <div style={{ fontSize: 12, color: theme.colorTextSecondary }}>
@@ -628,15 +641,15 @@ export function ProfilePicCropModal({
               ref={stageCanvasRef}
               width={STAGE_SIZE}
               height={STAGE_SIZE}
-              $grabbing={isPanning}
+              $grabbing={!isGif && isPanning}
               data-test="profile-pic-crop-canvas"
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              onWheel={handleWheel}
+              onPointerDown={isGif ? undefined : handlePointerDown}
+              onPointerMove={isGif ? undefined : handlePointerMove}
+              onPointerUp={isGif ? undefined : handlePointerUp}
+              onPointerCancel={isGif ? undefined : handlePointerUp}
+              onWheel={isGif ? undefined : handleWheel}
             />
-            <ControlsRow>
+            <ControlsRow style={{ display: isGif ? 'none' : 'flex' }}>
               <ZoomBar>
                 <Button
                   buttonStyle="tertiary"
@@ -664,7 +677,9 @@ export function ProfilePicCropModal({
                     onChange={val => {
                       if (typeof val === 'number') handleZoomChange(val);
                     }}
-                    tooltip={{ formatter: v => `${Math.round((v || 1) * 100)}%` }}
+                    tooltip={{
+                      formatter: v => `${Math.round((v || 1) * 100)}%`,
+                    }}
                   />
                 </div>
                 <Button
@@ -715,6 +730,22 @@ export function ProfilePicCropModal({
                 </Button>
               </ActionToolbar>
             </ControlsRow>
+            {isGif && (
+              <ControlsRow style={{ justifyContent: 'space-between' }}>
+                <div style={{ fontSize: 12, color: theme.colorTextSecondary }}>
+                  {t(
+                    'GIF animation is kept; the image is center-cropped to 256×256.',
+                  )}
+                </div>
+                <Button
+                  buttonStyle="link"
+                  buttonSize="small"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {nav.labels.change_image || t('Change image')}
+                </Button>
+              </ControlsRow>
+            )}
           </StageWrap>
 
           <PreviewColumn>
@@ -738,8 +769,12 @@ export function ProfilePicCropModal({
               <PreviewSubLabel>{t('Topbar')}</PreviewSubLabel>
             </PreviewRow>
             <div style={{ fontSize: 11, color: theme.colorTextTertiary }}>
-              {nav.labels.profile_pic_hint ||
-                t('Drag image to position, scroll or slide to zoom.')}
+              {isGif
+                ? t(
+                    'This preview shows the first frame; the uploaded GIF animates.',
+                  )
+                : nav.labels.profile_pic_hint ||
+                  t('Drag image to position, scroll or slide to zoom.')}
             </div>
           </PreviewColumn>
         </CropWorkspace>
